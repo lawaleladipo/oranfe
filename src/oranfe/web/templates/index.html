@@ -4,27 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Oranfe — Know what leaked before attackers do</title>
-  <meta name="description" content="Check an email, domain, public IP, password, or file for breaches, infostealer logs, lookalike domains, and exposed secrets. Passwords never leave your browser.">
+  <meta name="description" content="Check an email, domain, IP, password or file for breaches, infostealer logs, lookalike domains and exposed secrets. Passwords never leave your browser. No account needed.">
   <meta name="theme-color" content="#0c0a09" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#faf7f2" media="(prefers-color-scheme: light)">
   <link rel="canonical" href="%%ORIGIN%%/">
   <meta property="og:title" content="Oranfe — Know what leaked before attackers do">
-  <meta property="og:description" content="Leak intelligence for people, brands, and organisations. Browser-side password checks, breach lookups, infostealer telemetry, and lookalike-domain radar.">
+  <meta property="og:description" content="Leak intelligence for people, brands and organisations. Private password checks, breach lookups and lookalike-domain radar.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="%%ORIGIN%%/">
   <meta property="og:image" content="%%ORIGIN%%/static/og-image.png">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Oranfe — Know what leaked before attackers do">
-  <meta name="twitter:description" content="Browser-side password checks, breach lookups, infostealer logs, and brand lookalike detection across 16 built-in zero-key feeds.">
   <meta name="twitter:image" content="%%ORIGIN%%/static/og-image.png">
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3">
   <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.webmanifest">
-  <script src="/static/theme.js?v=4"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=4">
+  <script src="/static/theme.js?v=5"></script>
+  <link rel="stylesheet" href="/static/styles.css?v=8">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -33,8 +29,7 @@
     "alternateName": "Ọ̀rànfẹ́",
     "applicationCategory": "SecurityApplication",
     "operatingSystem": "Any",
-    "softwareVersion": "1.2.0",
-    "description": "Authorised defensive leak intelligence and exposure monitoring with browser-side k-anonymity password checks."
+    "description": "Leak intelligence and exposure monitoring with private k-anonymity password checks."
   }
   </script>
 </head>
@@ -43,16 +38,11 @@
 
   <header class="bar">
     <a class="brand" href="/" aria-label="Oranfe home">
-      <img src="/static/logo.svg?v=4" alt="" width="28" height="28">
+      <img src="/static/logo.svg?v=3" alt="" width="26" height="26">
       <span>Oranfe</span>
     </a>
-    <nav class="bar-nav" aria-label="Primary">
-      <a href="#tools">Tools</a>
-      <a href="/privacy">Privacy</a>
-      <a href="/terms">Ethical use</a>
-    </nav>
     <div class="bar-end">
-      <span id="health-pill" class="status" role="status" aria-live="polite"><span class="status-dot"></span><span class="status-text">Checking…</span></span>
+      <span id="health-pill" class="status" role="status"><span class="status-dot"></span><span class="status-text">Checking…</span></span>
       <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle light and dark theme">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/></svg>
       </button>
@@ -61,62 +51,62 @@
 
   <main id="main">
     <section class="hero wrap">
-      <p class="eyebrow rise d0"><span class="eyebrow-rule" aria-hidden="true"></span>Leak intelligence · Ọ̀rànfẹ́</p>
+     <div class="hero-main">
+      <p class="eyebrow rise d0">Leak intelligence</p>
       <h1 class="rise d1">Know what <em>leaked</em><br>before attackers do.</h1>
-      <p class="lede rise d2">One search for emails, domains, public IPs, hashes, and usernames. Oranfe detects what you entered and queries the places adversaries look first.</p>
+      <p class="lede rise d2">One search for emails, domains, IPs, hashes and usernames. Oranfe works out what you gave it and checks the places attackers look.</p>
 
       <form id="form-omnibar" class="omni rise d3" role="search">
         <svg class="omni-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5" stroke-linecap="round"/></svg>
         <input type="text" id="omnibar-input" class="omni-input"
           placeholder="name@company.com"
-          aria-label="Email, domain, public IP, phone, SHA-256 hash or username to scan"
+          aria-label="Email, domain, IP, phone, SHA-256 hash or username to scan"
           autocomplete="off" autocapitalize="off" spellcheck="false" required>
         <span id="omnibar-type" class="tag" aria-hidden="true">AUTO</span>
         <kbd class="kbd" aria-hidden="true">/</kbd>
-        <button type="submit" id="btn-omnibar-submit" class="btn btn-primary">
-          <span>Scan</span>
-          <svg class="btn-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
+        <button type="submit" class="btn btn-primary">Scan</button>
       </form>
 
-      <div class="try-row rise d4">
-        <p class="try">Try
-          <button type="button" class="try-btn" data-fill="example.com">example.com</button>
-          <button type="button" class="try-btn" data-fill="8.8.8.8">8.8.8.8</button>
-          <button type="button" class="try-btn" data-fill="name@example.com">name@example.com</button>
-        </p>
-        <button type="button" id="btn-sample-report" class="sample-trigger">
-          <span>See a sample report</span>
-          <span aria-hidden="true">&nearr;</span>
-        </button>
-      </div>
+      <p class="try rise d4">Try
+        <button type="button" class="try-btn" data-fill="example.com">example.com</button>
+        <button type="button" class="try-btn" data-fill="8.8.8.8">8.8.8.8</button>
+        <button type="button" class="try-btn" data-fill="name@example.com">name@example.com</button>
+        <span aria-hidden="true">·</span>
+        <button type="button" id="btn-sample-report" class="try-btn">See a sample report</button>
+      </p>
 
       <div id="turnstile-bar" class="verify hidden">
-        <span id="turnstile-status" class="muted small" aria-live="polite">Complete the verification check to enable scans.</span>
+        <span id="turnstile-status" class="muted small" aria-live="polite">Complete the check to enable scans.</span>
         <div id="oranfe-turnstile-widget"></div>
       </div>
       <p id="notice" class="notice hidden" role="status" aria-live="polite"></p>
 
-      <div class="pillars rise d5" aria-label="Architecture and privacy guarantees">
-        <div class="pillar">
-          <span class="pillar-num">00</span>
-          <strong>Passwords stay in your browser</strong>
-          <p>WebCrypto SHA-1 runs locally; only a 5-character hash prefix is sent to HIBP.</p>
-        </div>
-        <div class="pillar">
-          <span class="pillar-num">16</span>
-          <strong>Built-in zero-key live feeds</strong>
-          <p>Breaches, RedLine/Lumma infostealers, CISA KEV, crt.sh, Shodan InternetDB &amp; DNSBL.</p>
-        </div>
-        <div class="pillar">
-          <span class="pillar-num">01</span>
-          <strong>Isolated temporary session</strong>
-          <p>Results stay in a signed HttpOnly session cookie with secrets masked. <a href="/privacy">Data handling &nearr;</a></p>
-        </div>
+      <ul class="trust rise d5" aria-label="Privacy">
+        <li>Passwords never leave your browser</li>
+        <li>Pasted text is never stored</li>
+        <li>No account needed</li>
+        <li>Live scans query public feeds · <a href="/privacy">Data handling</a></li>
+      </ul>
+     </div>
+
+     <!-- Decorative preview of a finished report (not live data) -->
+     <aside class="hero-visual" aria-hidden="true">
+      <div class="vis-card">
+        <div class="vis-top"><span class="vis-live"></span><span class="vis-target">acme-payments.example</span><span class="vis-tag">sample</span></div>
+        <div class="vis-score"><span class="vis-num">82</span><span class="vis-of">/100</span><span class="vis-sev">critical</span></div>
+        <div class="vis-bar"><i class="sev-critical"></i><i class="sev-high"></i><i class="sev-medium"></i><i class="sev-low"></i></div>
+        <ul class="vis-rows">
+          <li class="v1"><b class="sev-critical">critical</b><span>Staff credentials in infostealer logs</span></li>
+          <li class="v2"><b class="sev-high">high</b><span>Lookalike domain with live mail servers</span></li>
+          <li class="v3"><b class="sev-medium">medium</b><span>DMARC is monitoring-only (p=none)</span></li>
+          <li class="v4"><b class="sev-low">low</b><span>Staging host exposed in certificate logs</span></li>
+        </ul>
+        <p class="vis-foot">Start here: revoke active sessions, then rotate passwords.</p>
       </div>
+     </aside>
     </section>
 
-    <!-- Editorial Report: appears directly under the search box -->
+    <!-- The report: appears directly under the search box -->
     <section id="scan-workspace" class="report wrap hidden" aria-label="Scan report" aria-live="polite">
       <div class="report-head">
         <div class="report-title">
@@ -131,10 +121,10 @@
         </div>
       </div>
 
-      <p id="sample-banner" class="scan-note sample-note hidden" role="note">
-        <strong>Sample report</strong> — Simulated output for <code>acme-payments.example</code> demonstrating risk scoring, severity grouping, and grounded remediation. Run any live indicator above to inspect your own assets.
-      </p>
       <p id="scan-note" class="scan-note hidden" role="note"></p>
+      <div id="sample-banner" class="scan-note hidden">
+        <strong>Sample report.</strong> Simulated output for <code>acme-payments.example</code>, ordered highest risk first. Run any live search above to scan your own assets.
+      </div>
 
       <pre id="raw-json-view" class="code-box hidden"></pre>
 
@@ -150,41 +140,38 @@
           </div>
         </div>
 
-        <div id="ai-panel" class="ai-panel" aria-live="polite">Scanning…</div>
+        <div id="ai-panel" class="ai-panel">Scanning…</div>
         <div id="ai-feedback-row" class="feedback-row hidden">
-          <span class="small muted">Was this assessment helpful?</span>
+          <span class="small muted">Was this helpful?</span>
           <button type="button" id="btn-fb-up" class="btn btn-ghost btn-sm">Yes</button>
           <button type="button" id="btn-fb-down" class="btn btn-ghost btn-sm">Needs correction</button>
           <input type="text" id="fb-note" placeholder="Optional note" aria-label="Optional correction">
-          <span id="fb-status" class="small muted" aria-live="polite"></span>
+          <span id="fb-status" class="small muted"></span>
         </div>
 
         <h3 class="section-label">Findings</h3>
-        <div id="findings-list" class="findings" aria-live="polite"></div>
+        <div id="findings-list" class="findings"></div>
 
         <details class="log">
-          <summary>Live collection log</summary>
-          <div id="sse-log" class="sse-log" aria-live="polite"></div>
+          <summary>Live log</summary>
+          <div id="sse-log" class="sse-log"></div>
         </details>
       </div>
     </section>
 
     <section id="tools" class="tools wrap" aria-labelledby="tools-h">
       <div class="tools-head">
-        <div>
-          <p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span>Toolkit index</p>
-          <h2 id="tools-h" class="display">What Oranfe checks</h2>
-        </div>
-        <p class="tools-sub">Open any module below. Heavy telemetry stays dormant until you need it.</p>
+        <h2 id="tools-h" class="display">What Oranfe checks</h2>
+        <p class="tools-sub">Open any tool. Nothing loads until you do.</p>
       </div>
 
       <div class="index">
       <details name="tool" id="tool-password" class="tool">
-        <summary><span class="t-num">01</span><span class="t-main"><span class="t-title">Password check</span><span class="t-hint">Private k-anonymity check. Only 5 characters of a SHA-1 hash are transmitted.</span></span></summary>
+        <summary><span class="t-num">01</span><span class="t-main"><span class="t-title">Password check</span><span class="t-hint">Private. Only 5 characters of a hash are sent.</span></span></summary>
         <div class="t-body">
           <form id="form-password-check" class="stack">
             <label>Password
-              <input type="password" id="pw-input" autocomplete="off" placeholder="Hashed locally in your browser">
+              <input type="password" id="pw-input" autocomplete="off" placeholder="Checked in your browser">
             </label>
             <button type="submit" class="btn btn-primary">Check password</button>
           </form>
@@ -193,7 +180,7 @@
       </details>
 
       <details name="tool" id="tool-person" class="tool">
-        <summary><span class="t-num">02</span><span class="t-main"><span class="t-title">Email, phone &amp; username</span><span class="t-hint">Breaches, RedLine/Lumma infostealer exposure, and offline E.164 line checks</span></span></summary>
+        <summary><span class="t-num">02</span><span class="t-main"><span class="t-title">Email, phone &amp; username</span><span class="t-hint">Breaches and infostealer exposure for a person</span></span></summary>
         <div class="t-body">
           <form id="form-individual-scan" class="stack">
             <label>Email
@@ -203,7 +190,7 @@
               <label>Username
                 <input type="text" id="ind-username" placeholder="handle" autocomplete="off">
               </label>
-              <label>Phone (offline E.164)
+              <label>Phone
                 <input type="text" id="ind-phone" placeholder="+2348012345678" autocomplete="off">
               </label>
             </div>
@@ -217,7 +204,7 @@
       </details>
 
       <details name="tool" id="tool-org" class="tool">
-        <summary><span class="t-num">03</span><span class="t-main"><span class="t-title">Organisation</span><span class="t-hint">SPF/DMARC/CAA posture, CT subdomains, ransomware leaks, and staff breach audits</span></span></summary>
+        <summary><span class="t-num">03</span><span class="t-main"><span class="t-title">Organisation</span><span class="t-hint">Domain posture and staff credential exposure</span></span></summary>
         <div class="t-body">
           <form id="form-org-scan" class="stack">
             <label>Domain
@@ -232,7 +219,7 @@
 
           <hr class="divider">
           <h3>Staff email audit</h3>
-          <p class="muted small">More than 3 emails requires proving domain ownership via DNS TXT record below.</p>
+          <p class="muted small">More than 3 emails requires proving you own the domain (DNS TXT record) below.</p>
           <form id="form-staff-audit" class="stack">
             <label>Emails (one per line)
               <textarea id="staff-emails" rows="3" placeholder="alice@example.com&#10;bob@example.com"></textarea>
@@ -255,7 +242,7 @@
       </details>
 
       <details name="tool" id="tool-brand" class="tool">
-        <summary><span class="t-num">04</span><span class="t-main"><span class="t-title">Brand lookalikes</span><span class="t-hint">Homoglyphs, typosquats, and phishing-ready MX domains probing live DNS</span></span></summary>
+        <summary><span class="t-num">04</span><span class="t-main"><span class="t-title">Brand lookalikes</span><span class="t-hint">Typosquats and phishing domains with live DNS and MX</span></span></summary>
         <div class="t-body">
           <form id="form-brand-scan" class="inline-form">
             <input type="text" id="brand-domain" placeholder="yourbrand.com" aria-label="Brand domain" autocomplete="off" required>
@@ -266,7 +253,7 @@
       </details>
 
       <details name="tool" id="tool-secrets" class="tool">
-        <summary><span class="t-num">05</span><span class="t-main"><span class="t-title">Secrets &amp; files</span><span class="t-hint">Local scanner for leaked cloud keys, Luhn PII, and PDF/DOCX/JPEG EXIF metadata</span></span></summary>
+        <summary><span class="t-num">05</span><span class="t-main"><span class="t-title">Secrets &amp; files</span><span class="t-hint">Find leaked keys and personal data in text or document metadata</span></span></summary>
         <div class="t-body">
           <form id="form-pii-scan" class="stack">
             <label>Paste text
@@ -281,7 +268,7 @@
           <div id="pii-result" class="result-box hidden" aria-live="polite"></div>
 
           <hr class="divider">
-          <h3>File metadata forensics</h3>
+          <h3>File metadata</h3>
           <form id="form-file-meta" class="stack">
             <label>File (up to 10 MB)
               <input type="file" id="meta-file-input" required>
@@ -293,7 +280,7 @@
       </details>
 
       <details name="tool" id="tool-threat" class="tool">
-        <summary><span class="t-num">06</span><span class="t-main"><span class="t-title">Threat intel</span><span class="t-hint">Multi-feed IOC enrichment, CISA KEV vulnerabilities, and public IP exposure</span></span></summary>
+        <summary><span class="t-num">06</span><span class="t-main"><span class="t-title">Threat intel</span><span class="t-hint">Look up an indicator, a CVE or a public IP</span></span></summary>
         <div class="t-body">
           <form id="form-threat-feed" class="stack">
             <div class="inline-form">
@@ -332,15 +319,15 @@
 
           <hr class="divider">
           <div class="row-between">
-            <h3>Connected data sources</h3>
+            <h3>Data sources</h3>
             <button type="button" id="btn-refresh-feeds" class="btn btn-ghost btn-sm">Refresh</button>
           </div>
-          <div id="feeds-matrix" class="list-stack" aria-live="polite"></div>
+          <div id="feeds-matrix" class="list-stack"></div>
         </div>
       </details>
 
       <details name="tool" id="tool-watch" class="tool">
-        <summary><span class="t-num">07</span><span class="t-main"><span class="t-title">Watchlists &amp; playbooks</span><span class="t-hint">Re-scan tracked assets on demand and search grounded remediation guides</span></span></summary>
+        <summary><span class="t-num">07</span><span class="t-main"><span class="t-title">Watchlists &amp; playbooks</span><span class="t-hint">Re-scan assets on demand and search remediation guides</span></span></summary>
         <div class="t-body">
           <form id="form-watchlist" class="stack">
             <div class="grid-2-tight">
@@ -362,7 +349,7 @@
               <button type="submit" class="btn btn-primary">Add</button>
             </div>
           </form>
-          <div id="watchlist-list" class="list-stack" aria-live="polite"></div>
+          <div id="watchlist-list" class="list-stack"></div>
 
           <hr class="divider">
           <h3>Remediation playbooks</h3>
@@ -375,13 +362,13 @@
       </details>
 
       <details id="history" class="tool history">
-        <summary><span class="t-num">&middot;</span><span class="t-main"><span class="t-title">Recent scans</span><span class="t-hint">Isolated to this browser session</span></span></summary>
+        <summary><span class="t-num">·</span><span class="t-main"><span class="t-title">Recent scans</span><span class="t-hint">This browser session only</span></span></summary>
         <div class="t-body">
           <div class="row-between">
             <span class="small muted">Newest first</span>
             <button type="button" id="btn-reload-scans" class="btn btn-ghost btn-sm">Refresh</button>
           </div>
-          <div id="recent-scans" class="list-stack" aria-live="polite"></div>
+          <div id="recent-scans" class="list-stack"></div>
         </div>
       </details>
       </div>
@@ -392,7 +379,7 @@
     <div class="foot-inner">
       <p class="foot-mark" aria-hidden="true">Oranfe</p>
       <div class="foot-row">
-        <span>Authorised defensive exposure &amp; OSINT intelligence · MIT License</span>
+        <span>Oranfe (Ọ̀rànfẹ́) · Authorised defensive use only · MIT License</span>
         <nav aria-label="Footer">
           <a href="/privacy">Privacy</a>
           <a href="/terms">Ethical use</a>
@@ -403,6 +390,6 @@
     </div>
   </footer>
 
-  <script src="/static/app.js?v=4" defer></script>
+  <script src="/static/app.js?v=6" defer></script>
 </body>
 </html>

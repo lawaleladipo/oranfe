@@ -1,4 +1,4 @@
-/* Oranfe v1.2 Editorial Command Center Client — Zero-Dependency, CSP-Safe, XSS-Hardened */
+/* Oranfe v1.0 Command Center Client — Zero-Dependency, CSP-Safe, XSS-Hardened */
 (function () {
   "use strict";
 
@@ -32,7 +32,7 @@
         "error-callback": () => {
           scanTurnstileToken = "";
           const st = document.getElementById("turnstile-status");
-          if (st) st.textContent = "Turnstile failed to load — check allowed hostnames in Cloudflare.";
+          if (st) st.textContent = "Turnstile failed to load — verify allowed hostname in Cloudflare.";
         },
       });
     }
@@ -104,7 +104,7 @@
     return body;
   }
 
-  // --- Inline notices (zero blocking browser dialogs) ---
+  // --- Inline notices (replaces blocking notify() dialogs) ---
   let noticeTimer = null;
   function notify(message) {
     const el = document.getElementById("notice");
@@ -115,22 +115,7 @@
     noticeTimer = setTimeout(() => el.classList.add("hidden"), 8000);
   }
 
-  function setBusy(btn, busy, label) {
-    if (!btn) return;
-    const span = btn.querySelector("span") || btn;
-    if (busy) {
-      btn.dataset.orig = span.textContent;
-      btn.disabled = true;
-      btn.setAttribute("aria-busy", "true");
-      if (label) span.textContent = label;
-    } else {
-      btn.disabled = false;
-      btn.removeAttribute("aria-busy");
-      if (btn.dataset.orig) span.textContent = btn.dataset.orig;
-    }
-  }
-
-  // --- Theme: follows OS preference until toggled, then remembered ---
+  // --- Theme: follows the system until the user picks one; the choice is remembered ---
   function currentTheme() {
     const set = document.documentElement.getAttribute("data-theme");
     if (set === "light" || set === "dark") return set;
@@ -145,7 +130,7 @@
     });
   }
 
-  // --- Lazy-load heavier sections on first open (2 API calls on first paint) ---
+  // --- Load heavier sections only when the user opens them (fewer requests on first paint) ---
   function onFirstOpen(id, fn) {
     const el = document.getElementById(id);
     if (!el) return;
@@ -163,7 +148,8 @@
     if (/^[a-fA-F0-9]{64}$/.test(v)) return { label: "SHA-256", scanType: "threat_intel", opts: { indicator_type: "sha256" } };
     if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return { label: "EMAIL", scanType: "individual", opts: { email: v } };
     if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(v) || /^[0-9a-f]*:[0-9a-f:]*:[0-9a-f:.]*$/i.test(v)) return { label: "PUBLIC IP", scanType: "infrastructure", opts: {} };
-    // Phone: 7-15 digits, optional leading +, spaces/dashes/brackets allowed (local formats parsed with NG default region).
+    // Phone: 7-15 digits, optional leading +, spaces/dashes/brackets allowed. Local formats such as
+    // 08012345678 or (0801) 234-5678 are parsed server-side with the default region (NG).
     if (/^\+?[\d\s().-]+$/.test(v) && /^\+?\d{7,15}$/.test(v.replace(/[\s().-]/g, ""))) return { label: "PHONE", scanType: "individual", opts: { phone: v } };
     if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(v) && !v.includes(" ")) return { label: "DOMAIN", scanType: "organization", opts: { include_brand_radar: true } };
     if (v.length > 45 || v.includes(" ")) return { label: "PII / TEXT", scanType: "pii_scan", opts: { content: v } };
@@ -173,8 +159,6 @@
   const omnibarInput = document.getElementById("omnibar-input");
   const omnibarType = document.getElementById("omnibar-type");
   const omnibarForm = document.getElementById("form-omnibar");
-  const omnibarSubmitBtn = document.getElementById("btn-omnibar-submit");
-
   if (omnibarInput && omnibarType) {
     omnibarInput.addEventListener("input", () => {
       const detected = classifyOmnibar(omnibarInput.value);
@@ -188,13 +172,10 @@
       const raw = omnibarInput.value.trim();
       if (!raw) return;
       const detected = classifyOmnibar(raw);
-      setBusy(omnibarSubmitBtn, true, "Scanning…");
       try {
         await startScan(detected.scanType, raw, { ...detected.opts, redact: true });
       } catch (err) {
         notify(err.message);
-      } finally {
-        setBusy(omnibarSubmitBtn, false);
       }
     });
   }
@@ -242,7 +223,7 @@
     });
   }
 
-  // --- Editorial Report: animated score, proportional severity bar, grouped findings ---
+  // --- Report: score, severity bar, grouped findings ---
   const SEVERITIES = ["critical", "high", "medium", "low", "info"];
   const TYPE_LABEL = {
     individual: "Person check", organization: "Organisation scan", brand: "Brand lookalikes",
@@ -294,119 +275,7 @@
     }
   }
 
-  function renderSampleReport() {
-    if (activeEventSource) {
-      activeEventSource.close();
-      activeEventSource = null;
-    }
-    const sample = {
-      sample: true,
-      job: {
-        id: "sample_report",
-        scan_type: "organization",
-        target: "acme-payments.example",
-        status: "completed",
-        risk_score: 82,
-        severity: "critical",
-        ai_analysis: {
-          risk_score: 82,
-          severity: "critical",
-          executive_summary:
-            "Observed 1 active infostealer credential exposure, 1 phishing-ready lookalike domain with live MX records, and a monitoring-only DMARC policy (p=none).",
-          attack_path_summary:
-            "Adversaries can replay stolen browser session cookies from infostealer logs or send spoofed invoices from acme-payments-login.example.",
-          remediation_steps: [
-            {
-              priority: "P0",
-              action: "Revoke active SSO sessions and rotate passwords for exposed staff accounts",
-              rationale: "Infostealer malware captures session cookies alongside credentials; password reset alone leaves stolen sessions active.",
-              source_url: "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
-            },
-            {
-              priority: "P1",
-              action: "Enforce DMARC p=reject and initiate registrar takedown for phishing-ready lookalike MX domains",
-              rationale: "Permissive DMARC allows exact-domain spoofing while live MX lookalikes enable BEC reply threads.",
-              source_url: "https://dmarc.org/overview/",
-            },
-          ],
-          uncertainties: [
-            "Simulated demonstration report — search your own authorised email, domain, or IP above for live telemetry.",
-          ],
-          ai_meta: { provider: "deterministic_offline", model: "hybrid-rag-sample", latency_ms: 12 },
-        },
-      },
-      findings: [
-        {
-          severity: "critical",
-          category: "infostealer_exposure",
-          collector: "hudson_rock",
-          title: "Corporate employee credentials observed in RedLine infostealer telemetry",
-          normalized_value: "fi***@acme-payments.example",
-          confidence: "high",
-          source_url: "https://www.hudsonrock.com/threat-intelligence-cybercrime-tools",
-        },
-        {
-          severity: "high",
-          category: "brand_impersonation",
-          collector: "brand_radar",
-          title: "Phishing-ready lookalike domain resolves with active MX mail servers",
-          normalized_value: "acme-payments-login.example",
-          confidence: "high",
-          source_url: "",
-        },
-        {
-          severity: "medium",
-          category: "email_security",
-          collector: "domain_osint",
-          title: "DMARC policy is set to monitoring-only (p=none)",
-          normalized_value: "v=DMARC1; p=none",
-          confidence: "high",
-          source_url: "https://dmarc.org/overview/",
-        },
-        {
-          severity: "low",
-          category: "attack_surface",
-          collector: "crt_sh",
-          title: "Staging subdomain exposed in Certificate Transparency logs",
-          normalized_value: "staging-admin.acme-payments.example",
-          confidence: "medium",
-          source_url: "https://crt.sh/",
-        },
-      ],
-    };
-
-    currentJobId = null;
-    latestScanPayload = sample;
-    const ws = document.getElementById("scan-workspace");
-    ws.classList.remove("hidden");
-    const sb = document.getElementById("sample-banner");
-    if (sb) sb.classList.remove("hidden");
-    const note = document.getElementById("scan-note");
-    if (note) note.classList.add("hidden");
-    ["export-md", "export-csv", "export-json"].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) el.classList.add("hidden");
-    });
-    setReportHeader(sample.job);
-    const meta = document.getElementById("scan-meta");
-    if (meta) meta.textContent = "Sample report · organisation scan";
-    updateRiskMeter(sample.job.risk_score, sample.job.severity, sample.findings);
-    renderFindings(sample.findings);
-    renderAiAnalysis(sample.job.ai_analysis);
-    const fbRow = document.getElementById("ai-feedback-row");
-    if (fbRow) fbRow.classList.add("hidden");
-    const log = document.getElementById("sse-log");
-    if (log) {
-      log.innerHTML = "";
-      appendSseLine("sample_loaded", "Loaded representative organisation & infostealer exposure report.");
-    }
-    ws.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
-
-  const sampleBtn = document.getElementById("btn-sample-report");
-  if (sampleBtn) sampleBtn.addEventListener("click", renderSampleReport);
-
-  // --- Live Health Status ---
+  // --- Health & Golden Signals Telemetry ---
   async function refreshTelemetry() {
     const pill = document.getElementById("health-pill");
     if (!pill) return;
@@ -414,7 +283,7 @@
       const health = await apiJson("/api/health");
       const ok = health.data.status === "healthy";
       pill.innerHTML = `<span class="status-dot${ok ? "" : " status-dot-warn"}"></span><span class="status-text">${ok ? "Operational" : "Degraded"}</span>`;
-    } catch (_) {
+    } catch (err) {
       pill.innerHTML = '<span class="status-dot status-dot-warn"></span><span class="status-text">Unavailable</span>';
     }
   }
@@ -453,13 +322,13 @@
           const pwned = count > 0;
           out.innerHTML = `
             <div class="row-between">
-              <strong>${pwned ? "Exposed in known breaches" : "Not found in Pwned Passwords"}</strong>
+              <strong>${pwned ? "EXPOSED IN KNOWN BREACHES" : "NOT FOUND IN PWNED PASSWORDS"}</strong>
               ${badge(pwned ? "critical" : "ok")}
             </div>
-            <p class="small muted">Sent SHA-1 prefix: <code>${esc(prefix)}</code> · Plaintext transmitted: <strong>None</strong></p>
+            <p class="small muted">Mode: <code>browser_zero_knowledge_k_anonymity</code> · Sent SHA-1 Prefix: <code>${esc(prefix)}</code> · Plaintext transmitted: <strong>NO</strong></p>
             <p>${pwned
               ? `Observed <strong>${count.toLocaleString()}</strong> time(s) in known breach corpora. Rotate immediately and enable FIDO2/Passkey MFA.`
-              : "Not observed in Pwned Passwords range results. Use a unique 16+ character passphrase in a password manager."}</p>
+              : "Not observed in Pwned Passwords range results. Use a unique 16+ char passphrase in a password manager."}</p>
           `;
         } else {
           const res = await apiJson("/api/v1/tools/password-check", {
@@ -469,7 +338,7 @@
           });
           const d = res.data;
           out.innerHTML = `
-            <div class="row-between"><strong>${d.pwned ? "Exposed" : "Clean"}</strong> ${badge(d.severity)}</div>
+            <div class="row-between"><strong>${d.pwned ? "EXPOSED" : "CLEAN"}</strong> ${badge(d.severity)}</div>
             <p class="small">${esc(d.recommendation)}</p>
           `;
         }
@@ -497,7 +366,7 @@
     const fbRow = document.getElementById("ai-feedback-row");
     if (!panel) return;
     if (!ai) {
-      panel.textContent = "No assessment available yet.";
+      panel.textContent = "No AI analysis available yet.";
       return;
     }
     const steps = ai.remediation_steps || [];
@@ -559,6 +428,7 @@
     const meta = document.getElementById("scan-meta");
     if (title) title.textContent = job.target || job.id;
     if (meta) meta.textContent = `${TYPE_LABEL[job.scan_type] || job.scan_type} · ${job.status}`;
+    // A phone-only search inspects the number itself; it is not looked up in breach data.
     const note = document.getElementById("scan-note");
     if (note) {
       const phoneOnly = job.scan_type === "individual" && classifyOmnibar(job.target || "").label === "PHONE";
@@ -569,16 +439,84 @@
     }
   }
 
+  // A sample report is local-only: no exports, and a banner makes clear it is simulated.
+  function setReportMode(isSample) {
+    const banner = document.getElementById("sample-banner");
+    if (banner) banner.classList.toggle("hidden", !isSample);
+    ["export-md", "export-csv", "export-json"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.classList.toggle("hidden", isSample);
+    });
+    if (isSample) {
+      const note = document.getElementById("scan-note");
+      if (note) note.classList.add("hidden");
+    }
+  }
+
+  function renderSampleReport() {
+    if (activeEventSource) {
+      activeEventSource.close();
+      activeEventSource = null;
+    }
+    const findings = [
+      { severity: "critical", category: "infostealer_exposure", collector: "hudson_rock", confidence: "high",
+        title: "Corporate employee credentials observed in RedLine infostealer telemetry",
+        normalized_value: "fi***@acme-payments.example", source_url: "https://www.hudsonrock.com/threat-intelligence-cybercrime-tools" },
+      { severity: "high", category: "brand_impersonation", collector: "brand_radar", confidence: "high",
+        title: "Phishing-ready lookalike domain resolves with active MX mail servers",
+        normalized_value: "acme-payments-login.example", source_url: "" },
+      { severity: "medium", category: "email_security", collector: "domain_osint", confidence: "high",
+        title: "DMARC policy is set to monitoring-only (p=none)",
+        normalized_value: "v=DMARC1; p=none", source_url: "https://dmarc.org/overview/" },
+      { severity: "low", category: "attack_surface", collector: "crt_sh", confidence: "medium",
+        title: "Staging subdomain exposed in Certificate Transparency logs",
+        normalized_value: "staging-admin.acme-payments.example", source_url: "https://crt.sh/" },
+    ];
+    const job = {
+      id: "sample_report", scan_type: "organization", target: "acme-payments.example", status: "sample",
+      risk_score: 82, severity: "critical",
+      ai_analysis: {
+        risk_score: 82, severity: "critical",
+        executive_summary: "Observed 1 active infostealer credential exposure, 1 phishing-ready lookalike domain with live MX records, and a monitoring-only DMARC policy (p=none).",
+        attack_path_summary: "Adversaries can replay stolen browser session cookies from infostealer logs or send spoofed invoices from acme-payments-login.example.",
+        remediation_steps: [
+          { priority: "P0", action: "Revoke active SSO sessions and rotate passwords for exposed staff accounts",
+            rationale: "Infostealer malware captures session cookies alongside credentials; a password reset alone leaves stolen sessions active.",
+            source_url: "https://www.cisa.gov/known-exploited-vulnerabilities-catalog" },
+          { priority: "P1", action: "Enforce DMARC p=reject and start a registrar takedown for live lookalike MX domains",
+            rationale: "A permissive DMARC policy allows exact-domain spoofing, and active MX lookalikes enable business-email-compromise reply threads.",
+            source_url: "https://dmarc.org/overview/" },
+        ],
+        uncertainties: ["Sample demonstration report. Enter your own authorised email, domain or IP above to run a live scan."],
+        ai_meta: { provider: "sample", model: "none", latency_ms: 0 },
+      },
+    };
+    currentJobId = null;
+    latestScanPayload = { sample: true, job, findings };
+    document.getElementById("scan-workspace").classList.remove("hidden");
+    setReportMode(true);
+    setReportHeader(job);
+    document.getElementById("scan-meta").textContent = "Sample · Organisation scan";
+    updateRiskMeter(job.risk_score, job.severity, findings);
+    renderFindings(findings);
+    renderAiAnalysis(job.ai_analysis);
+    const fbRow = document.getElementById("ai-feedback-row");
+    if (fbRow) fbRow.classList.add("hidden");
+    const log = document.getElementById("sse-log");
+    if (log) {
+      log.innerHTML = "";
+      appendSseLine("sample_loaded", "Representative risk-ordered report loaded locally.");
+    }
+    document.getElementById("scan-workspace").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+  }
+  const sampleBtn = document.getElementById("btn-sample-report");
+  if (sampleBtn) sampleBtn.addEventListener("click", renderSampleReport);
+
   async function loadScanDetails(jobId) {
     currentJobId = jobId;
     const ws = document.getElementById("scan-workspace");
     ws.classList.remove("hidden");
-    const sb = document.getElementById("sample-banner");
-    if (sb) sb.classList.add("hidden");
-    ["export-md", "export-csv", "export-json"].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) el.classList.remove("hidden");
-    });
+    setReportMode(false);
     document.getElementById("export-md").href = `/api/v1/scans/${encodeURIComponent(jobId)}/export?format=markdown`;
     document.getElementById("export-csv").href = `/api/v1/scans/${encodeURIComponent(jobId)}/export?format=csv`;
     document.getElementById("export-json").href = `/api/v1/scans/${encodeURIComponent(jobId)}/export?format=json`;
@@ -596,23 +534,9 @@
       activeEventSource.close();
       activeEventSource = null;
     }
-    if (turnstileEnabled && !scanTurnstileToken) {
-      const bar = document.getElementById("turnstile-bar");
-      const st = document.getElementById("turnstile-status");
-      if (st) st.textContent = "Please complete the Cloudflare Turnstile verification first.";
-      notify("Complete the Cloudflare Turnstile check above before running a live scan.");
-      if (bar) bar.scrollIntoView({ behavior: "smooth", block: "center" });
-      return;
-    }
-
     const ws = document.getElementById("scan-workspace");
     ws.classList.remove("hidden");
-    const sb = document.getElementById("sample-banner");
-    if (sb) sb.classList.add("hidden");
-    ["export-md", "export-csv", "export-json"].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) el.classList.remove("hidden");
-    });
+    setReportMode(false);
     document.getElementById("sse-log").innerHTML = "";
     document.getElementById("ai-panel").innerHTML = '<div class="skeleton" aria-label="Scanning"><i></i><i></i><i></i></div>';
     document.getElementById("findings-list").innerHTML = "";
@@ -634,6 +558,13 @@
       "Content-Type": "application/json",
       "Idempotency-Key": idemKey,
     };
+    if (turnstileEnabled && !scanTurnstileToken) {
+      const bar = document.getElementById("turnstile-bar");
+      const st = document.getElementById("turnstile-status");
+      if (st) st.textContent = "Please complete the Cloudflare Turnstile verification first.";
+      if (bar) bar.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
     if (turnstileEnabled && scanTurnstileToken) {
       headers["X-Turnstile-Token"] = scanTurnstileToken;
     }
@@ -655,6 +586,7 @@
     document.getElementById("export-json").href = `/api/v1/scans/${encodeURIComponent(job.id)}/export?format=json`;
     ws.scrollIntoView({ behavior: "smooth", block: "start" });
 
+    // Serverless mode completes inline — render immediately without waiting on cross-container SSE
     if (job.status === "completed") {
       latestScanPayload = res.data;
       updateRiskMeter(job.risk_score, job.severity, res.data.findings || []);
@@ -743,6 +675,7 @@
     }
   });
 
+  // Domain TXT Challenge & Verify
   const domVerifyBox = document.getElementById("domain-verify-result");
   document.getElementById("btn-gen-challenge").addEventListener("click", async () => {
     const dom = document.getElementById("verify-domain-input").value.trim();
@@ -948,7 +881,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ job_id: currentJobId, rating, correction: note || null }),
       });
-      status.textContent = "Saved to feedback ledger.";
+      status.textContent = "Saved to AI eval feedback ledger.";
       document.getElementById("fb-note").value = "";
     } catch (err) {
       status.textContent = err.message;
@@ -963,7 +896,7 @@
     try {
       const res = await apiJson("/api/v1/scans?limit=10");
       if (!res.data.length) {
-        box.innerHTML = '<div class="small muted">No scans in this session yet. Search any indicator above or open the sample report.</div>';
+        box.innerHTML = '<div class="small muted">No scans executed yet. Run any individual, organization, or brand check above.</div>';
         return;
       }
       box.innerHTML = res.data
@@ -984,7 +917,7 @@
     } catch (_) {}
   }
 
-  // --- Threat Feeds Hub, CISA KEV & Data Source Matrix ---
+  // --- Threat Feeds Hub, CISA KEV, Webhook Tester & 28-Feed Matrix ---
   async function refreshFeedsMatrix() {
     const box = document.getElementById("feeds-matrix");
     if (!box) return;
@@ -995,15 +928,15 @@
         const badges = Object.entries(map)
           .map(
             ([k, active]) =>
-              `<span class="badge ${active ? "badge-ok" : "badge-info"}" style="margin:2px;">${esc(k)}: ${active ? "ACTIVE" : "OPTIONAL KEY"}</span>`
+              `<span class="badge ${active ? "badge-ok" : "badge-info"}" style="margin:2px;">${esc(k)}: ${active ? "ACTIVE" : "KEY OPTIONAL"}</span>`
           )
           .join(" ");
         return `<div class="result-box" style="margin-top:4px;"><strong>${esc(title)}</strong><div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:4px;">${badges}</div></div>`;
       };
       box.innerHTML =
-        `<p class="small muted"><strong>${esc(d.active_total)} / ${esc(d.total_integrations)}</strong> feeds active · Synthesis: <code>${esc(d.ai_llm_provider)}</code></p>` +
-        renderGroup("Built-in Zero-Key Feeds (Active Out of the Box)", d.free_zero_key_feeds) +
-        renderGroup("Optional API-Key Integrations", d.enterprise_keyed_feeds);
+        `<p class="small muted"><strong>${esc(d.active_total)} / ${esc(d.total_integrations)}</strong> integrations active · AI Engine: <code>${esc(d.ai_llm_provider)}</code></p>` +
+        renderGroup("Free Zero-Key Feeds (Active Out of the Box)", d.free_zero_key_feeds) +
+        renderGroup("Optional Enterprise Keyed Integrations (.env)", d.enterprise_keyed_feeds);
     } catch (_) {}
   }
 
@@ -1016,7 +949,7 @@
       const out = document.getElementById("tf-result");
       if (!ind) return;
       out.classList.remove("hidden");
-      out.textContent = "Querying threat intelligence feeds in parallel…";
+      out.textContent = "Querying multi-feed threat intelligence in parallel…";
       try {
         const tfHeaders = { "Content-Type": "application/json" };
         if (turnstileEnabled && tfTurnstileToken) tfHeaders["X-Turnstile-Token"] = tfTurnstileToken;
@@ -1031,7 +964,7 @@
           .join("");
         out.innerHTML = `
           <div class="row-between"><strong>${esc(d.indicator)} (${esc(d.indicator_type)})</strong> <span class="small muted">${esc(d.feeds_queried.length)} feeds queried</span></div>
-          <ul style="margin:8px 0;padding-left:18px;">${rows || "<li>No malicious, infostealer, or ransomware matches returned.</li>"}</ul>
+          <ul style="margin:8px 0;padding-left:18px;">${rows || "<li>No malicious/infostealer/ransomware matches returned by queried feeds.</li>"}</ul>
           <details><summary class="small muted" style="cursor:pointer;">Raw Feed Responses</summary><pre class="code-box">${esc(JSON.stringify(d.feeds, null, 2))}</pre></details>
         `;
       } catch (err) {
@@ -1090,6 +1023,7 @@
 
   document.getElementById("btn-reload-scans").addEventListener("click", refreshRecentScans);
 
+  // First paint needs only two requests; the rest load when their section is opened.
   loadPublicConfig();
   refreshTelemetry();
   onFirstOpen("history", refreshRecentScans);
