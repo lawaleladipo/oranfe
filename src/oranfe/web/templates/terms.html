@@ -2,41 +2,60 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Authorised Defensive Use &amp; Terms — Oranfe</title>
   <meta name="description" content="Ethical OSINT scope boundaries, domain ownership verification, and lawful defensive use requirements for Oranfe.">
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
+  <meta name="theme-color" content="#0c0a09" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#faf7f2" media="(prefers-color-scheme: light)">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
   <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
-  <script src="/static/theme.js?v=2"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=3">
+  <script src="/static/theme.js?v=4"></script>
+  <link rel="stylesheet" href="/static/styles.css?v=4">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <main id="main" class="container legal-page">
     <a href="/" class="nav-link">&larr; Back to Oranfe</a>
-    <h1>Authorised Defensive Use &amp; Ethical OSINT Terms</h1>
-    <div class="card stack" style="margin-top: 16px;">
-      <h2>1. Strictly Defensive &amp; Authorised Scope</h2>
-      <p>Oranfe is engineered strictly for authorised breach exposure verification, corporate attack-surface management, brand protection, and individual self-checks. Stalking, doxxing, harassment, unauthorised credential testing, or scanning systems without lawful authority is prohibited.</p>
-
-      <h2>2. Organisation Domain Ownership Verification</h2>
-      <p>Bulk staff email breach auditing above 3 addresses requires proving domain ownership via a DNS TXT challenge (<code>oranfe-verify=&lt;token&gt;</code>) before scanning corporate email rosters.</p>
-
-      <h2>3. Unverified Leads &amp; Attribution Discipline</h2>
-      <p>Username reuse matches and historical archive entries are labelled as <code>possible</code> unverified leads. Analysts must independently corroborate identity before taking disciplinary, legal, or incident-response actions.</p>
-
-      <h2>4. SSRF &amp; Network Safety Boundaries</h2>
-      <p>Oranfe enforces RFC1918, loopback, and cloud-metadata SSRF blocking across outbound fetches and fail-closed <code>socks5h://</code> routing when Tor crawling is used in self-hosted deployments.</p>
+    <div class="legal-head">
+      <p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span>Ethical boundaries</p>
+      <h1>Authorised Defensive Use</h1>
+    </div>
+    <div class="card">
+      <section class="legal-section">
+        <p class="eyebrow">01 · Defensive scope</p>
+        <h2>Authorised investigations only</h2>
+        <p>Oranfe is built strictly for authorised breach exposure verification, corporate attack-surface management, brand protection, and individual self-checks. Stalking, doxxing, harassment, unauthorised credential testing, or scanning systems without lawful authority is prohibited.</p>
+      </section>
+      <section class="legal-section">
+        <p class="eyebrow">02 · Ownership verification</p>
+        <h2>Organisation domain verification</h2>
+        <p>Bulk staff email breach auditing above 3 addresses requires proving domain ownership via a DNS TXT challenge (<code>oranfe-verify=&lt;token&gt;</code>) before scanning corporate email rosters.</p>
+      </section>
+      <section class="legal-section">
+        <p class="eyebrow">03 · Evidence discipline</p>
+        <h2>Unverified leads &amp; corroboration</h2>
+        <p>Username reuse matches and historical archive entries are labelled as <code>possible</code> unverified leads. Analysts must independently corroborate identity before taking disciplinary, legal, or incident-response actions.</p>
+      </section>
+      <section class="legal-section">
+        <p class="eyebrow">04 · Network boundaries</p>
+        <h2>SSRF &amp; Tor OPSEC safeguards</h2>
+        <p>Oranfe blocks RFC1918 private networks, loopback hosts, and cloud metadata endpoints across all outbound fetches and enforces fail-closed <code>socks5h://</code> routing when Tor crawling is enabled in self-hosted deployments.</p>
+      </section>
     </div>
   </main>
   <footer class="foot">
-    <span>Oranfe (Ọ̀rànfẹ́) · Authorised defensive use only · MIT License</span>
-    <nav aria-label="Footer">
-      <a href="/">Console</a>
-      <a href="/privacy">Privacy</a>
-      <a href="/api/health">Status</a>
-    </nav>
+    <div class="foot-inner">
+      <p class="foot-mark" aria-hidden="true">Oranfe</p>
+      <div class="foot-row">
+        <span>Authorised defensive exposure &amp; OSINT intelligence · MIT License</span>
+        <nav aria-label="Footer">
+          <a href="/">Console</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/api/health">Status</a>
+        </nav>
+      </div>
+    </div>
   </footer>
 </body>
 </html>

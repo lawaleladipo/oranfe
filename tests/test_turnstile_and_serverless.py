@@ -21,17 +21,33 @@ def test_turnstile_production_strips_localhost_from_hostnames(monkeypatch):
 
 
 def test_turnstile_public_sitekey_blocks_multiline_secret_leak(monkeypatch):
-    from oranfe.core.turnstile import get_public_sitekey
+    from oranfe.core.turnstile import get_public_sitekey, is_turnstile_enabled, is_turnstile_misconfigured
 
+    monkeypatch.setitem(config.config["turnstile"], "secret", "test_secret_value")
     monkeypatch.setitem(
         config.config["turnstile"],
         "site_key",
         "0x4AAAAAA_VALID_PART\u2028TURNSTILE_SECRET=0x4AAAAAA_LEAKED",
     )
     assert get_public_sitekey() == ""
+    assert is_turnstile_misconfigured() is True
+    assert is_turnstile_enabled() is False
 
     monkeypatch.setitem(config.config["turnstile"], "site_key", "0x4AAAAAAValidSitekey12345")
     assert get_public_sitekey() == "0x4AAAAAAValidSitekey12345"
+    assert is_turnstile_misconfigured() is False
+    assert is_turnstile_enabled() is True
+
+
+def test_vercel_production_hostname_included_alongside_turnstile_hostnames(monkeypatch):
+    from oranfe.config.settings import Config
+
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("VERCEL_PROJECT_PRODUCTION_URL", "oranfe.vercel.app")
+    monkeypatch.setenv("TURNSTILE_HOSTNAMES", "omni-scraper-blond.vercel.app")
+    cfg = Config()
+    assert "oranfe.vercel.app" in cfg.get("turnstile.hostnames")
+    assert "omni-scraper-blond.vercel.app" in cfg.get("turnstile.hostnames")
 
 
 def test_turnstile_siteverify_enforces_action_hostname_and_fails_closed(monkeypatch):
@@ -122,7 +138,7 @@ def test_vercel_asgi_path_restore_handles_root_api_static_and_query_params():
         # 1. Bare /api/index and /api/index/ map cleanly to home HTML
         bare = client.get("/api/index")
         assert bare.status_code == 200
-        assert "Know what leaked before attackers do." in bare.text
+        assert "Know what leaked before attackers do" in bare.text
 
         bare_slash = client.get("/api/index/")
         assert bare_slash.status_code == 200

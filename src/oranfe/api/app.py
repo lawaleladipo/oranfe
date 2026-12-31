@@ -42,6 +42,7 @@ from ..core.tor_manager import TorManager
 from ..core.turnstile import (
     get_public_sitekey,
     is_turnstile_enabled,
+    is_turnstile_misconfigured,
     verify_turnstile_token,
 )
 from ..modules.identity_osint import analyze_file_metadata, analyze_phone_offline
@@ -450,11 +451,15 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
             remote_ip=remote_ip,
         )
         if not ok:
-            return _err(
-                "TURNSTILE_FAILED",
-                "Cloudflare Turnstile human verification failed. Please complete the challenge and retry.",
-                status_code=403,
-            )
+            logger.warning(f"Turnstile verification rejected ({expected_action}): {detail}")
+            if detail.get("error") == "turnstile_verification_failed" and detail.get("hostname_matched") is False:
+                msg = (
+                    "Cloudflare Turnstile verification failed (hostname mismatch). "
+                    "Verify this domain is listed in Cloudflare Turnstile Hostname Management."
+                )
+            else:
+                msg = "Cloudflare Turnstile human verification failed. Please complete the challenge and retry."
+            return _err("TURNSTILE_FAILED", msg, status_code=403)
         return None
 
     # --- Health, Public Config & Observability ---
@@ -465,6 +470,7 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
             {
                 "version": __version__,
                 "turnstile_enabled": is_turnstile_enabled(),
+                "turnstile_misconfigured": is_turnstile_misconfigured(),
                 "turnstile_site_key": get_public_sitekey(),
                 "serverless_mode": bool(config.get("platform.serverless", False)),
             }

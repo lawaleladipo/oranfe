@@ -171,16 +171,15 @@ class Config:
         )
         ts_hosts_env = os.getenv("TURNSTILE_HOSTNAMES", "")
         if ts_hosts_env:
-            self.config["turnstile"]["hostnames"] = [
-                h.strip().lower() for h in ts_hosts_env.split(",") if h.strip()
-            ]
+            hosts = [h.strip().lower() for h in ts_hosts_env.split(",") if h.strip()]
         else:
-            auto_hosts = list(self.config["turnstile"].get("hostnames") or [])
+            hosts = list(self.config["turnstile"].get("hostnames") or [])
+        if is_vercel:
             for vercel_host_var in ("VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_URL"):
                 vh = os.getenv(vercel_host_var, "").strip().lower()
-                if vh and vh not in auto_hosts:
-                    auto_hosts.append(vh)
-            self.config["turnstile"]["hostnames"] = auto_hosts
+                if vh and vh not in hosts:
+                    hosts.append(vh)
+        self.config["turnstile"]["hostnames"] = hosts
 
         # Tor overrides
         self.config["tor"]["host"] = os.getenv(

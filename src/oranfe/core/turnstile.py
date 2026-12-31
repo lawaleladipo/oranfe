@@ -28,10 +28,26 @@ def _normalize_hostname(raw: str) -> str:
     return val.split("/")[0].split(":")[0].strip(".")
 
 
+def is_turnstile_misconfigured() -> bool:
+    """True when TURNSTILE_SECRET is set cleanly, yet TURNSTILE_SITE_KEY is missing or malformed."""
+    secret = (config.get("turnstile.secret") or "").strip()
+    has_clean_secret = bool(secret and "\n" not in secret and "\u2028" not in secret)
+    return has_clean_secret and not bool(get_public_sitekey())
+
+
 def is_turnstile_enabled() -> bool:
     """Turnstile enforcement activates strictly when both TURNSTILE_SECRET and a valid TURNSTILE_SITE_KEY exist."""
     secret = (config.get("turnstile.secret") or "").strip()
-    return bool(secret and "\n" not in secret and "\u2028" not in secret)
+    has_clean_secret = bool(secret and "\n" not in secret and "\u2028" not in secret)
+    if not has_clean_secret:
+        return False
+    if not get_public_sitekey():
+        logger.error(
+            "TURNSTILE_SECRET is set but TURNSTILE_SITE_KEY is missing or malformed; "
+            "Turnstile enforcement is paused until TURNSTILE_SITE_KEY is fixed."
+        )
+        return False
+    return True
 
 
 def get_public_sitekey() -> str:
