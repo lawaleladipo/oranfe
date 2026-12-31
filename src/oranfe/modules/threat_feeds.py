@@ -46,6 +46,90 @@ DNSBL_ZONES = (
 )
 
 
+RESERVED_TEST_DOMAINS = ("example.com", "example.net", "example.org")
+RESERVED_TEST_TLDS = ("example", "test", "invalid", "localhost")
+
+
+def is_reserved_test_domain(domain: str) -> bool:
+    """RFC 2606/6761 documentation domains: public feeds mention them constantly, never meaningfully."""
+    d = (domain or "").strip().lower().rstrip(".")
+    if not d:
+        return False
+    if any(d == r or d.endswith("." + r) for r in RESERVED_TEST_DOMAINS):
+        return True
+    return d.rsplit(".", 1)[-1] in RESERVED_TEST_TLDS
+
+
+def _victim_host(website: Any) -> str:
+    raw = str(website or "").strip().lower()
+    raw = re.sub(r"^[a-z]+://", "", raw).split("/")[0].split(":")[0]
+    return raw[4:] if raw.startswith("www.") else raw
+
+
+def classify_ransomware_victims(
+    items: List[Dict[str, Any]], domain: str, term: str
+) -> List[Dict[str, Any]]:
+    """
+    Keep only victims that genuinely relate to the queried domain.
+
+    The upstream search is a substring match on the bare label (`example` matches every
+    victim containing "example"), so each hit is verified here:
+      - match_type "domain": the victim's website is the domain or one of its subdomains
+      - match_type "name":   the label appears as a whole word in the victim name
+    Everything else is dropped.
+    """
+    domain = (domain or "").strip().lower().rstrip(".")
+    word = re.compile(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])") if term else None
+    matched: List[Dict[str, Any]] = []
+    for v in items:
+        host = _victim_host(v.get("website") or v.get("domain"))
+        name = str(v.get("victim") or v.get("post_title") or "").lower()
+        if domain and host and (host == domain or host.endswith("." + domain)):
+            match_type = "domain"
+        elif word is not None and word.search(name):
+            match_type = "name"
+        else:
+            continue
+        matched.append(
+            {
+                "victim": v.get("victim") or v.get("post_title"),
+                "group": v.get("group") or v.get("group_name"),
+                "discovered": v.get("discovered") or v.get("attackdate"),
+                "website": v.get("website"),
+                "country": v.get("country"),
+                "match_type": match_type,
+            }
+        )
+    return matched
+
+
+def ransomware_finding_attrs(victims: List[Dict[str, Any]]) -> Dict[str, str]:
+    """Severity/confidence/title qualifier for a ransomware.live result, based on match quality."""
+    types = {v.get("match_type") for v in victims}
+    if "domain" in types or types == {None}:
+        # Domain-verified (or legacy results without match info): keep the original treatment.
+        return {
+            "severity": "critical",
+            "confidence": "possible" if types == {None} else "probable",
+            "qualifier": "Potential Ransomware Extortion Leak-Site Mention",
+        }
+    return {
+        "severity": "medium",
+        "confidence": "possible",
+        "qualifier": "Possible Name Match on Ransomware Leak Site (verify manually)",
+    }
+
+
+def otx_severity(pulse_count: int, reputation: Any = 0) -> str:
+    """Pulse volume alone is weak evidence (popular domains appear in hundreds); reputation is the real signal."""
+    try:
+        if float(reputation or 0) < 0:
+            return "high"
+    except (TypeError, ValueError):
+        pass
+    return "medium" if pulse_count >= 10 else "low"
+
+
 def detect_indicator_type(indicator: str) -> str:
     """Auto-classify an OSINT indicator as ip, email, sha256, domain, or username."""
     raw = (indicator or "").strip()
@@ -262,13 +346,20 @@ class ThreatFeedsEngine:
 
     async def query_ransomware_live(self, keyword: str) -> Dict[str, Any]:
         """Check whether an organization name or brand domain appears on ransomware extortion leak sites."""
-        term = (keyword or "").strip().lower()
-        if "." in term:
-            term = term.split(".")[0]
+        full = (keyword or "").strip().lower().rstrip(".")
+        if is_reserved_test_domain(full):
+            return {
+                "provider": "ransomware_live",
+                "status": "skipped",
+                "reason": "reserved_test_domain",
+                "victims": [],
+            }
+        term = full.split(".")[0] if "." in full else full
+        domain = full if "." in full else ""
         if len(term) < 3:
             return {"provider": "ransomware_live", "status": "skipped", "victims": []}
 
-        cache_key = f"ransomware_live:{term}"
+        cache_key = f"ransomware_live:{full}"
 
         async def _load() -> Dict[str, Any]:
             cb = self.circuits.get("ransomware_live")
@@ -287,16 +378,8 @@ class ThreatFeedsEngine:
                         return {"provider": "ransomware_live", "status": "degraded", "victims": []}
                     raw = resp.json()
                     items = raw if isinstance(raw, list) else (raw.get("victims") or [])
-                    victims = [
-                        {
-                            "victim": v.get("victim") or v.get("post_title"),
-                            "group": v.get("group") or v.get("group_name"),
-                            "discovered": v.get("discovered") or v.get("attackdate"),
-                            "website": v.get("website"),
-                            "country": v.get("country"),
-                        }
-                        for v in items[:15]
-                    ]
+                    # Verify every upstream hit; the search endpoint is only a substring match.
+                    victims = classify_ransomware_victims(items[:200], domain, term)[:15]
                     return {
                         "provider": "ransomware_live",
                         "status": "matched" if victims else "clean",
@@ -325,6 +408,14 @@ class ThreatFeedsEngine:
         section_map = {"ip": "IPv4", "domain": "domain", "sha256": "file"}
         if kind not in section_map:
             return {"provider": "alienvault_otx", "status": "unsupported"}
+        if kind == "domain" and is_reserved_test_domain(indicator):
+            return {
+                "provider": "alienvault_otx",
+                "status": "skipped",
+                "reason": "reserved_test_domain",
+                "pulse_count": 0,
+                "pulses": [],
+            }
         sec = section_map[kind]
         cache_key = f"otx:{sec}:{indicator}"
 
@@ -953,16 +1044,17 @@ class ThreatFeedsEngine:
 
         rl_data = feeds.get("ransomware_live") or {}
         if rl_data.get("victims"):
+            attrs = ransomware_finding_attrs(rl_data["victims"])
             findings.append(
                 {
                     "collector": "ransomware_live",
                     "category": "ransomware_leak",
-                    "severity": "critical",
-                    "title": f"Potential Ransomware Extortion Leak-Site Mention ({len(rl_data['victims'])} match(es))",
+                    "severity": attrs["severity"],
+                    "title": f"{attrs['qualifier']} ({len(rl_data['victims'])} match(es))",
                     "entity_type": detected,
                     "normalized_value": display,
                     "source_url": rl_data.get("source_url"),
-                    "confidence": "possible",
+                    "confidence": attrs["confidence"],
                     "evidence": {"victims": rl_data["victims"][:10]},
                 }
             )
@@ -974,7 +1066,7 @@ class ThreatFeedsEngine:
                 {
                     "collector": "alienvault_otx",
                     "category": "threat_intel",
-                    "severity": "high" if cnt >= 5 else "medium",
+                    "severity": otx_severity(cnt, otx_data.get("reputation", 0)),
                     "title": f"Indicator Referenced in {cnt} AlienVault OTX Threat Pulse(s)",
                     "entity_type": detected,
                     "normalized_value": display,

@@ -8,6 +8,7 @@ import re
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
+import dns.resolver
 import httpx
 
 from ..config.settings import config
@@ -51,53 +52,79 @@ DKIM_SELECTORS = ("google", "selector1", "selector2", "default", "k1", "s1", "dk
 
 
 def _resolve_dns_sync(domain: str, timeout: float = 4.0) -> Dict[str, Any]:
-    resolver = build_dns_resolver(timeout=timeout)
+    """
+    Resolve the records the email-security grader needs.
 
-    def q(host: str, rtype: str) -> List[str]:
-        try:
-            ans = resolver.resolve(host, rtype)
-            vals = []
-            for r in ans:
-                if rtype == "TXT":
-                    vals.append(
-                        "".join(
-                            p.decode("utf-8", errors="ignore") if isinstance(p, bytes) else str(p)
-                            for p in r.strings
+    A definitive "no such record" (NXDOMAIN / NoAnswer) is an empty list. A lookup that
+    *failed* (timeout, SERVFAIL, network) is recorded in `LOOKUP_ERRORS` so the grader can
+    say "could not verify" instead of wrongly reporting the record as missing.
+    """
+    resolver = build_dns_resolver(timeout=timeout)
+    lookup_errors: set = set()
+
+    def q(host: str, rtype: str, group: Optional[str] = None) -> List[str]:
+        for attempt in range(2):
+            try:
+                ans = resolver.resolve(host, rtype)
+                vals = []
+                for r in ans:
+                    if rtype == "TXT":
+                        vals.append(
+                            "".join(
+                                p.decode("utf-8", errors="ignore") if isinstance(p, bytes) else str(p)
+                                for p in r.strings
+                            )
                         )
-                    )
-                else:
-                    vals.append(str(r).rstrip("."))
-            return sorted(set(vals))
-        except Exception:
-            return []
+                    else:
+                        vals.append(str(r).rstrip("."))
+                return sorted(set(vals))
+            except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+                return []  # authoritative absence
+            except Exception as exc:  # timeout, SERVFAIL, network error
+                if attempt == 1:
+                    logger.warning(f"DNS lookup failed for {rtype} {host}: {type(exc).__name__}")
+                    if group:
+                        lookup_errors.add(group)
+        return []
 
     records = {
         "A": q(domain, "A"),
         "AAAA": q(domain, "AAAA"),
         "MX": q(domain, "MX"),
         "NS": q(domain, "NS"),
-        "TXT": q(domain, "TXT"),
-        "CAA": q(domain, "CAA"),
+        "TXT": q(domain, "TXT", "TXT"),
+        "CAA": q(domain, "CAA", "CAA"),
         "SOA": q(domain, "SOA"),
-        "DMARC": q(f"_dmarc.{domain}", "TXT"),
-        "MTA_STS": q(f"_mta-sts.{domain}", "TXT"),
+        "DMARC": q(f"_dmarc.{domain}", "TXT", "DMARC"),
+        "MTA_STS": q(f"_mta-sts.{domain}", "TXT", "MTA_STS"),
     }
     dkim_found = []
     for sel in DKIM_SELECTORS:
-        res = q(f"{sel}._domainkey.{domain}", "TXT")
+        res = q(f"{sel}._domainkey.{domain}", "TXT", "DKIM")
         if any("v=dkim1" in r.lower() or "p=" in r.lower() for r in res):
             dkim_found.append(sel)
     records["DKIM_SELECTORS"] = dkim_found
+    records["LOOKUP_ERRORS"] = sorted(lookup_errors)
     return records
+
+
+def _unverified_issue(what: str) -> Dict[str, str]:
+    return {
+        "severity": "info",
+        "issue": f"{what} could not be verified (DNS lookup failed or timed out) — re-run the scan.",
+    }
 
 
 def grade_email_security(records: Dict[str, Any]) -> Dict[str, Any]:
     """Deterministically grade SPF, DMARC, DKIM, CAA, and MTA-STS (A–F)."""
     score = 100
     issues: List[Dict[str, str]] = []
+    unverified = set(records.get("LOOKUP_ERRORS", []))
 
     spf_records = [t for t in records.get("TXT", []) if t.lower().startswith("v=spf1")]
-    if not spf_records:
+    if not spf_records and "TXT" in unverified:
+        issues.append(_unverified_issue("SPF"))
+    elif not spf_records:
         score -= 30
         issues.append({"severity": "high", "issue": "Missing SPF record (spoofing & phishing risk)."})
     elif len(spf_records) > 1:
@@ -113,7 +140,9 @@ def grade_email_security(records: Dict[str, Any]) -> Dict[str, Any]:
             issues.append({"severity": "medium", "issue": "SPF uses neutral '?all' instead of '-all' or '~all'."})
 
     dmarc_records = [t for t in records.get("DMARC", []) if "v=dmarc1" in t.lower()]
-    if not dmarc_records:
+    if not dmarc_records and "DMARC" in unverified:
+        issues.append(_unverified_issue("DMARC"))
+    elif not dmarc_records:
         score -= 35
         issues.append({"severity": "high", "issue": "Missing DMARC policy (_dmarc TXT) — domain vulnerable to CEO/brand spoofing."})
     else:
@@ -125,16 +154,25 @@ def grade_email_security(records: Dict[str, Any]) -> Dict[str, Any]:
             score -= 5
 
     if not records.get("DKIM_SELECTORS"):
-        score -= 10
-        issues.append({"severity": "low", "issue": "No common DKIM selectors detected (verify custom selector rotation)."})
+        if "DKIM" in unverified:
+            issues.append(_unverified_issue("DKIM selectors"))
+        else:
+            score -= 10
+            issues.append({"severity": "low", "issue": "No common DKIM selectors detected (verify custom selector rotation)."})
 
     if not records.get("CAA"):
-        score -= 10
-        issues.append({"severity": "low", "issue": "Missing CAA record restricting authorized Certificate Authorities."})
+        if "CAA" in unverified:
+            issues.append(_unverified_issue("CAA"))
+        else:
+            score -= 10
+            issues.append({"severity": "low", "issue": "Missing CAA record restricting authorized Certificate Authorities."})
 
     if not records.get("MTA_STS"):
-        score -= 5
-        issues.append({"severity": "info", "issue": "No MTA-STS policy (_mta-sts) enforcing TLS for inbound mail."})
+        if "MTA_STS" in unverified:
+            issues.append(_unverified_issue("MTA-STS"))
+        else:
+            score -= 5
+            issues.append({"severity": "info", "issue": "No MTA-STS policy (_mta-sts) enforcing TLS for inbound mail."})
 
     score = max(0, score)
     grade = (
@@ -147,6 +185,7 @@ def grade_email_security(records: Dict[str, Any]) -> Dict[str, Any]:
         "dmarc": dmarc_records,
         "dkim_selectors": records.get("DKIM_SELECTORS", []),
         "caa": records.get("CAA", []),
+        "unverified": sorted(unverified),
         "issues": issues,
     }
 

@@ -21,7 +21,7 @@ from .identity_osint import UsernameFootprintCollector, analyze_phone_offline
 from .infra_osint import InfraOSINTCollector
 from .leak_intelligence import LeakIntelligenceEngine, validate_email
 from .pii_secret_scanner import scan_text_for_exposure
-from .threat_feeds import ThreatFeedsEngine
+from .threat_feeds import ThreatFeedsEngine, ransomware_finding_attrs
 
 logger = setup_logger(__name__)
 
@@ -328,16 +328,17 @@ class OSINTOrchestrator:
 
         findings = list(res.get("findings", []))
         if rl.get("victims"):
+            attrs = ransomware_finding_attrs(rl["victims"])
             findings.append(
                 {
                     "collector": "ransomware_live",
                     "category": "ransomware_leak",
-                    "severity": "critical",
-                    "title": f"Ransomware Leak-Site Mention for Brand '{clean}' ({len(rl['victims'])} hit(s))",
+                    "severity": attrs["severity"],
+                    "title": f"{attrs['qualifier']} for Brand '{clean}' ({len(rl['victims'])} hit(s))",
                     "entity_type": "domain",
                     "normalized_value": clean,
                     "source_url": rl.get("source_url"),
-                    "confidence": "possible",
+                    "confidence": attrs["confidence"],
                     "evidence": rl,
                 }
             )

@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from ..config.settings import config
-from ..core.resilience import CircuitBreakerRegistry, SingleFlightCache, async_retry
+from ..core.resilience import CircuitBreakerRegistry, SingleFlightCache, UpstreamError, async_retry
 from ..utils.logger import setup_logger
 
 logger = setup_logger(__name__)
@@ -134,7 +134,7 @@ class PasswordExposureChecker:
                     if resp.status_code >= 500 or resp.status_code == 429:
                         resp.raise_for_status()
                     if resp.status_code != 200:
-                        raise RuntimeError(f"Pwned Passwords API returned HTTP {resp.status_code}")
+                        raise UpstreamError(f"Pwned Passwords API returned HTTP {resp.status_code}")
                     return resp.text
 
             body = await cb.call(

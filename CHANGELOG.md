@@ -4,6 +4,7 @@
 - **Renamed Omni-Scraper to Oranfe** (after the Ifẹ̀ sky-fire deity). Package is now `oranfe`, CLI is `oranfe`, env vars are `ORANFE_*`, workspace cookie is `oranfe_ws`, new API keys use `oranfe_live_`, and new DNS TXT challenges use `oranfe-verify=` on `_oranfe-verify.<domain>`.
 - **Backward compatible:** `OMNI_*` env vars, the `omni_ws` cookie, existing `omni_live_` keys, `_omni-verify` TXT records, and the `omni-scraper` CLI alias still work. The database file name (`omni_scraper.db`) and Docker volume (`omni_data`) are unchanged so existing data is kept.
 - **Security fixes:** API-key creation requires `org_admin` and cannot exceed the caller's role; rate limiting no longer keys on the unauthenticated `X-API-Key` header; `/docs`, `/redoc` and `/openapi.json` are disabled in production; HEAD requests are supported; `/api/*` responses send `Cache-Control: no-store`.
+- **Correctness fixes:** DNS timeouts/SERVFAIL are reported as "could not be verified" instead of "missing SPF/DMARC"; ransomware.live hits are verified against the victim's website/name (substring matches dropped, name-only matches downgraded to medium/possible); reserved test domains (`example.com` etc.) skip ransomware/OTX feeds; OTX pulse volume alone no longer scores "high"; pasted text for secret/PII scans is never stored, logged or echoed (a masked label is stored instead); third-party outages return `503 UPSTREAM_UNAVAILABLE` with `Retry-After` instead of a generic 500.
 
 ## v1.1.0 (Dec 2026)
 - **12 Additional OSINT & Threat-Intelligence Feeds (28 Total Integrations):**

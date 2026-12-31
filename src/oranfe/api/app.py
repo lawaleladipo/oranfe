@@ -10,6 +10,9 @@ import time
 from typing import Any, Dict, List, Optional
 import uuid
 
+import hashlib
+
+import httpx
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -17,6 +20,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .. import __version__
 from ..config.settings import config
+from ..core.resilience import CircuitOpenError, UpstreamError
 from ..core.security import (
     SSRFError,
     create_access_token,
@@ -299,9 +303,22 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
             return response
         except Exception as exc:
             latency = (time.perf_counter() - t0) * 1000.0
-            golden_signals.record_request(500, latency)
-            logger.exception(f"Unhandled server error on {request.url.path}: {exc}")
-            if request.url.path.startswith("/api/"):
+            # A failing third-party data source is not a bug in this service: tell the caller so.
+            upstream = isinstance(exc, (UpstreamError, CircuitOpenError, httpx.HTTPError))
+            status = 503 if upstream else 500
+            golden_signals.record_request(status, latency)
+            if upstream:
+                logger.warning(f"Upstream failure on {request.url.path}: {type(exc).__name__}: {exc}")
+            else:
+                logger.exception(f"Unhandled server error on {request.url.path}: {exc}")
+            if request.url.path.startswith("/api/") and upstream:
+                resp = _err(
+                    "UPSTREAM_UNAVAILABLE",
+                    "A third-party data source is temporarily unavailable. Please try again in a moment.",
+                    status_code=503,
+                )
+                resp.headers["Retry-After"] = "30"
+            elif request.url.path.startswith("/api/"):
                 resp = _err("INTERNAL_ERROR", "An unexpected server error occurred.", status_code=500)
             else:
                 resp = HTMLResponse(_read_template("500.html"), status_code=500)
@@ -727,9 +744,15 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
         except ValueError as exc:
             return _err("VALIDATION_ERROR", str(exc), status_code=422)
 
-        display_target = body.target[:160] if body.scan_type == "pii_scan" else body.target
-        if body.scan_type == "pii_scan" and "content" not in body.options:
-            body.options["content"] = body.target
+        # Pasted text for a secret/PII scan is, by definition, sensitive: never persist it, log it or
+        # echo it back. Keep it in memory (options["content"]) for the collector and store a masked label.
+        stored_target = body.target
+        if body.scan_type == "pii_scan":
+            if "content" not in body.options:
+                body.options["content"] = body.target
+            digest = hashlib.sha256(body.options["content"].encode("utf-8", "ignore")).hexdigest()[:12]
+            stored_target = f"[pasted text · {len(body.options['content'])} chars · sha256:{digest}]"
+        display_target = stored_target
 
         job = runtime.storage.create_scan_job(
             org_id=org_id,
@@ -752,7 +775,7 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
             "job_id": job["id"],
             "org_id": org_id,
             "scan_type": body.scan_type,
-            "target": body.target,
+            "target": stored_target,
             "options": body.options,
         }
 

@@ -189,6 +189,10 @@ class LoginBruteForceGuard:
         self._state.pop(key, None)
 
 
+class UpstreamError(RuntimeError):
+    """A third-party data source failed, refused the request, or is rate limiting us."""
+
+
 class CircuitOpenError(RuntimeError):
     """Raised when an upstream provider circuit breaker is open."""
 
