@@ -148,7 +148,9 @@
     if (/^[a-fA-F0-9]{64}$/.test(v)) return { label: "SHA-256", scanType: "threat_intel", opts: { indicator_type: "sha256" } };
     if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return { label: "EMAIL", scanType: "individual", opts: { email: v } };
     if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(v) || /^[0-9a-f]*:[0-9a-f:]*:[0-9a-f:.]*$/i.test(v)) return { label: "PUBLIC IP", scanType: "infrastructure", opts: {} };
-    if (/^\+[1-9]\d{6,15}$/.test(v.replace(/[\s()-]/g, ""))) return { label: "PHONE", scanType: "individual", opts: { phone: v } };
+    // Phone: 7-15 digits, optional leading +, spaces/dashes/brackets allowed. Local formats such as
+    // 08012345678 or (0801) 234-5678 are parsed server-side with the default region (NG).
+    if (/^\+?[\d\s().-]+$/.test(v) && /^\+?\d{7,15}$/.test(v.replace(/[\s().-]/g, ""))) return { label: "PHONE", scanType: "individual", opts: { phone: v } };
     if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(v) && !v.includes(" ")) return { label: "DOMAIN", scanType: "organization", opts: { include_brand_radar: true } };
     if (v.length > 45 || v.includes(" ")) return { label: "PII / TEXT", scanType: "pii_scan", opts: { content: v } };
     return { label: "USERNAME", scanType: "individual", opts: { username: v } };
@@ -424,6 +426,15 @@
     const meta = document.getElementById("scan-meta");
     if (title) title.textContent = job.target || job.id;
     if (meta) meta.textContent = `${TYPE_LABEL[job.scan_type] || job.scan_type} · ${job.status}`;
+    // A phone-only search inspects the number itself; it is not looked up in breach data.
+    const note = document.getElementById("scan-note");
+    if (note) {
+      const phoneOnly = job.scan_type === "individual" && classifyOmnibar(job.target || "").label === "PHONE";
+      note.textContent = phoneOnly
+        ? "This checks the number itself (country, carrier, line type). It is not looked up in breach databases. To check for leaks, search the email address or username linked to it."
+        : "";
+      note.classList.toggle("hidden", !phoneOnly);
+    }
   }
 
   async function loadScanDetails(jobId) {
