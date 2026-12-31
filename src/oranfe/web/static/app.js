@@ -163,7 +163,8 @@
     if (/^[a-fA-F0-9]{64}$/.test(v)) return { label: "SHA-256", scanType: "threat_intel", opts: { indicator_type: "sha256" } };
     if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return { label: "EMAIL", scanType: "individual", opts: { email: v } };
     if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(v) || /^[0-9a-f]*:[0-9a-f:]*:[0-9a-f:.]*$/i.test(v)) return { label: "PUBLIC IP", scanType: "infrastructure", opts: {} };
-    if (/^\+[1-9]\d{6,15}$/.test(v.replace(/[\s()-]/g, ""))) return { label: "PHONE", scanType: "individual", opts: { phone: v } };
+    // Phone: 7-15 digits, optional leading +, spaces/dashes/brackets allowed (local formats parsed with NG default region).
+    if (/^\+?[\d\s().-]+$/.test(v) && /^\+?\d{7,15}$/.test(v.replace(/[\s().-]/g, ""))) return { label: "PHONE", scanType: "individual", opts: { phone: v } };
     if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(v) && !v.includes(" ")) return { label: "DOMAIN", scanType: "organization", opts: { include_brand_radar: true } };
     if (v.length > 45 || v.includes(" ")) return { label: "PII / TEXT", scanType: "pii_scan", opts: { content: v } };
     return { label: "USERNAME", scanType: "individual", opts: { username: v } };
