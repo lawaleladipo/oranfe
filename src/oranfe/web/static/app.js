@@ -117,6 +117,9 @@
       const match = t.dataset.tab === tabName;
       t.classList.toggle("active", match);
       t.setAttribute("aria-selected", match ? "true" : "false");
+      t.tabIndex = match ? 0 : -1;
+      // Keep the active tab visible in the horizontally scrolling mobile tab strip.
+      if (match) t.scrollIntoView({ block: "nearest", inline: "center" });
     });
     document.querySelectorAll(".tab-panel").forEach((p) => {
       p.classList.toggle("active", p.id === `tab-${tabName}`);
@@ -125,6 +128,21 @@
 
   document.querySelectorAll(".tab").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    // WAI-ARIA tabs: arrow keys / Home / End move between tabs.
+    btn.addEventListener("keydown", (e) => {
+      const tabs = Array.from(document.querySelectorAll(".tab"));
+      const idx = tabs.indexOf(btn);
+      let next = null;
+      if (e.key === "ArrowRight") next = tabs[(idx + 1) % tabs.length];
+      else if (e.key === "ArrowLeft") next = tabs[(idx - 1 + tabs.length) % tabs.length];
+      else if (e.key === "Home") next = tabs[0];
+      else if (e.key === "End") next = tabs[tabs.length - 1];
+      if (next) {
+        e.preventDefault();
+        switchTab(next.dataset.tab);
+        next.focus();
+      }
+    });
   });
 
   document.querySelectorAll(".chip[data-jump]").forEach((chip) => {
@@ -197,34 +215,14 @@
 
   // --- Health & Golden Signals Telemetry ---
   async function refreshTelemetry() {
+    const pill = document.getElementById("health-pill");
+    if (!pill) return;
     try {
       const health = await apiJson("/api/health");
-      const pill = document.getElementById("health-pill");
-      if (pill) {
-        const label = health.data.tor_socks_reachable ? "Operational · Tor Ready" : "Operational · 16 Free Feeds";
-        pill.innerHTML = `<span class="status-dot"></span><span>${esc(label)}</span>`;
-      }
-      const aiKpi = document.getElementById("kpi-ai");
-      if (aiKpi && health.data.providers) aiKpi.textContent = health.data.providers.ai_llm_provider;
-
-      try {
-        const met = await apiJson("/api/v1/metrics");
-        const gs = met.data.golden_signals;
-        const p95El = document.getElementById("kpi-p95");
-        const cacheEl = document.getElementById("kpi-cache");
-        const qEl = document.getElementById("kpi-queue");
-        if (p95El) p95El.textContent = `${gs.latency_ms.p95} ms`;
-        if (cacheEl) cacheEl.textContent = `${Math.round((met.data.cache.hit_rate || 0) * 100)}%`;
-        if (qEl) qEl.textContent = String(gs.saturation.queue.queue_depth || 0);
-        const pre = document.getElementById("metrics-json");
-        if (pre) pre.textContent = JSON.stringify(met.data, null, 2);
-      } catch (_) {
-        const pre = document.getElementById("metrics-json");
-        if (pre) pre.textContent = "Telemetry metrics require authentication in production mode.";
-      }
+      const ok = health.data.status === "healthy";
+      pill.innerHTML = `<span class="status-dot${ok ? "" : " status-dot-warn"}"></span><span>${ok ? "Operational" : "Degraded"}</span>`;
     } catch (err) {
-      const pill = document.getElementById("health-pill");
-      if (pill) pill.textContent = "Health Check Degraded";
+      pill.innerHTML = '<span class="status-dot status-dot-warn"></span><span>Unavailable</span>';
     }
   }
 
@@ -577,18 +575,6 @@
     }
   });
 
-  document.getElementById("form-crawl-scan").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const url = document.getElementById("crawl-url").value.trim();
-    const maxPages = parseInt(document.getElementById("crawl-pages").value, 10) || 5;
-    const useTor = document.getElementById("crawl-tor").checked;
-    try {
-      await startScan("darkweb_crawl", url, { max_pages: maxPages, max_depth: 1, use_tor: useTor, redact: true });
-    } catch (err) {
-      alert(err.message);
-    }
-  });
-
   // --- Instant PII/Secret Scanner & File Metadata Forensics ---
   document.getElementById("form-pii-scan").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -877,33 +863,9 @@
     });
   }
 
-  const whForm = document.getElementById("form-webhook-test");
-  if (whForm) {
-    whForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const url = document.getElementById("wh-url").value.trim() || null;
-      const out = document.getElementById("wh-result");
-      out.classList.remove("hidden");
-      out.textContent = "Dispatching SSRF-checked test alert…";
-      try {
-        const res = await apiJson("/api/v1/webhooks/test", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ webhook_url: url }),
-        });
-        out.innerHTML = `<pre class="code-box">${esc(JSON.stringify(res.data, null, 2))}</pre>`;
-      } catch (err) {
-        out.innerHTML = `${badge("high")} ${esc(err.message)}`;
-      } finally {
-        if (turnstileEnabled) resetTfTurnstile();
-      }
-    });
-  }
-
   const btnRefreshFeeds = document.getElementById("btn-refresh-feeds");
   if (btnRefreshFeeds) btnRefreshFeeds.addEventListener("click", refreshFeedsMatrix);
 
-  document.getElementById("btn-refresh-metrics").addEventListener("click", refreshTelemetry);
   document.getElementById("btn-reload-scans").addEventListener("click", refreshRecentScans);
 
   loadPublicConfig();

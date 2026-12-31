@@ -119,6 +119,11 @@ body.light .topbar { background: rgba(255, 255, 255, 0.85); }
   border-radius: 50%;
   background: var(--ok);
   box-shadow: 0 0 8px rgba(34, 197, 94, 0.85);
+  flex: none;
+}
+.status-dot-warn {
+  background: var(--high);
+  box-shadow: 0 0 8px rgba(249, 115, 22, 0.85);
 }
 
 /* --- Container & Hero --- */
@@ -214,36 +219,6 @@ body.light .topbar { background: rgba(255, 255, 255, 0.85); }
   transition: all 0.15s;
 }
 .chip:hover { color: var(--text); border-color: var(--border-strong); background: var(--surface-2); }
-
-/* --- Vercel Hairline Bento KPI Strip --- */
-.bento-kpis {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  overflow: hidden;
-  margin-bottom: 28px;
-}
-.kpi {
-  padding: 16px 18px;
-  border-right: 1px solid var(--border);
-}
-.kpi:last-child { border-right: none; }
-.kpi-label {
-  display: block;
-  font-size: 0.73rem;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin-bottom: 4px;
-}
-.kpi strong {
-  font-size: 1.08rem;
-  font-family: var(--mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--text);
-}
 
 /* --- Segmented Navigation Tabs --- */
 .tabs {
@@ -368,7 +343,7 @@ input:focus, textarea:focus, select:focus {
   align-items: center;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.03em;
@@ -520,9 +495,58 @@ body.light .badge-ok { color: #15803d; }
   color: var(--muted);
 }
 
+/* Grid/flex children must be allowed to shrink, or wide inputs and code blocks push the page sideways. */
+.grid-2 > *, .grid-2-tight > *, .card, .inline-form > *, .stack > * { min-width: 0; }
+pre, code { overflow-wrap: anywhere; }
+pre.code-box { overflow-wrap: normal; }
+
 @media (max-width: 900px) {
-  .bento-kpis { grid-template-columns: repeat(2, 1fr); }
-  .kpi { border-bottom: 1px solid var(--border); }
   .grid-2, .grid-2-tight { grid-template-columns: 1fr; }
   .omnibar-wrap { flex-wrap: wrap; padding: 10px; }
+}
+
+/* --- Phones --- */
+@media (max-width: 640px) {
+  html, body { overflow-x: hidden; }
+
+  /* Compact, non-sticky header: logo + status + theme only (legal links live in the footer). */
+  .topbar { position: static; padding: 10px 16px; flex-wrap: nowrap; gap: 10px; }
+  .brand { gap: 10px; min-width: 0; flex: 1 1 auto; }
+  .brand-name .badge { display: none; }
+  .brand-sub, .topbar-actions .nav-link { display: none; }
+  .topbar-actions { flex-wrap: nowrap; gap: 8px; }
+  .status-pill { padding: 4px 10px; }
+
+  .container { padding: 20px 16px 48px; }
+  .hero-eyebrow { max-width: 100%; text-align: left; white-space: normal; }
+  .hero-center p { font-size: 0.95rem; }
+
+  /* Omnibar: input on its own row, tag + button below. */
+  .omnibar-wrap { padding: 10px; }
+  .omnibar-input { flex: 1 1 100%; }
+  .omnibar-wrap .btn-primary { flex: 1 1 auto; }
+
+  /* Tabs: single swipeable row instead of a four-row wrap. */
+  .tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: none; white-space: nowrap; }
+
+  .card { padding: 16px; }
+  .inline-form input[type="text"], .inline-form input[type="url"] { min-width: 0; flex: 1 1 100%; }
+  .inline-form .btn, .btn-group .btn { flex: 1 1 auto; }
+  .footer { flex-direction: column; }
+}
+
+/* Touch targets: at least 44px on touch devices and phones. */
+@media (pointer: coarse), (max-width: 640px) {
+  .btn, .tab, .chip { min-height: 44px; }
+  .tab, .chip { padding-left: 14px; padding-right: 14px; display: inline-flex; align-items: center; }
+  input[type="text"], input[type="email"], input[type="password"], input[type="url"], input[type="number"], select { min-height: 44px; }
+  .checkbox-row { min-height: 44px; }
+  .checkbox-row input[type="checkbox"] { width: 22px; height: 22px; flex: none; }
+  .footer a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; scroll-behavior: auto !important; }
 }

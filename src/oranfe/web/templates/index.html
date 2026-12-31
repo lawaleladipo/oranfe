@@ -35,11 +35,11 @@
       <img src="/static/logo.svg?v=1.1" alt="Oranfe Logo" class="brand-logo" width="34" height="34">
       <div>
         <div class="brand-name">Oranfe <span class="badge badge-info">v1.1</span></div>
-        <div class="brand-sub">ọ̀rànfẹ́ · leak-intel · brand-radar · 28-feed osint</div>
+        <div class="brand-sub">ọ̀rànfẹ́ · leak intelligence</div>
       </div>
     </div>
     <div class="topbar-actions">
-      <span id="health-pill" class="status-pill"><span class="status-dot"></span><span>Checking status…</span></span>
+      <span id="health-pill" class="status-pill"><span class="status-dot"></span><span>Checking…</span></span>
       <button id="theme-toggle" class="btn btn-ghost" type="button" aria-label="Toggle color theme">Theme</button>
       <a href="/privacy" class="nav-link">Privacy</a>
       <a href="/terms" class="nav-link">Ethical Use</a>
@@ -51,12 +51,11 @@
     <section class="hero-center">
       <div class="hero-eyebrow">
         <span class="status-dot"></span>
-        <span>16 Free Zero-Key Live Feeds · Zero-Knowledge k-Anonymity · Grounded Hybrid RAG</span>
+        <span>Free to use · Passwords never leave your browser</span>
       </div>
       <h1>Know what leaked before attackers do.</h1>
       <p>
-        Unified exposure intelligence for <strong>organizations, brands, and individuals</strong> — verify breached emails,
-        infostealer logs, passwords, DNS/DMARC spoofing risks, phishing lookalikes, CISA KEV CVEs, and leaked PII in seconds.
+        Check emails, domains, IPs and passwords against breach, infostealer and threat-intel feeds — in seconds.
       </p>
 
       <form id="form-omnibar" class="omnibar-wrap">
@@ -64,7 +63,8 @@
           type="text"
           id="omnibar-input"
           class="omnibar-input"
-          placeholder="Enter email, domain, public IP, phone (+234…), SHA-256, or username…"
+          placeholder="Email, domain, IP or username…"
+          aria-label="Email, domain, IP, phone, SHA-256 hash or username to scan"
           autocomplete="off"
           required
         >
@@ -84,35 +84,25 @@
       </div>
 
       <div class="quick-chips">
-        <button type="button" class="chip" data-jump="individual">Check Password (k-Anon)</button>
-        <button type="button" class="chip" data-jump="organization">Audit Corporate Staff CSV</button>
-        <button type="button" class="chip" data-jump="brand">Brand Typosquatting Radar</button>
-        <button type="button" class="chip" data-jump="pii-lab">Scan Secrets &amp; File EXIF</button>
-        <button type="button" class="chip" data-jump="threat-feeds">28-Feed Threat Intel Hub</button>
+        <button type="button" class="chip" data-jump="individual">Check a password</button>
+        <button type="button" class="chip" data-jump="organization">Scan a domain</button>
+        <button type="button" class="chip" data-jump="brand">Find lookalike domains</button>
+        <button type="button" class="chip" data-jump="pii-lab">Scan text for secrets</button>
       </div>
     </section>
 
-    <!-- VERCEL HAIRLINE BENTO TELEMETRY STRIP -->
-    <section class="bento-kpis" aria-label="Platform Telemetry">
-      <div class="kpi"><span class="kpi-label">API Latency p95</span><strong id="kpi-p95">—</strong></div>
-      <div class="kpi"><span class="kpi-label">Cache Hit Rate</span><strong id="kpi-cache">—</strong></div>
-      <div class="kpi"><span class="kpi-label">Queue Depth</span><strong id="kpi-queue">0</strong></div>
-      <div class="kpi"><span class="kpi-label">AI Grounding Engine</span><strong id="kpi-ai">—</strong></div>
-    </section>
-
     <!-- MODULE TABS -->
-    <nav class="tabs" role="tablist" aria-label="OSINT Intelligence Modules">
-      <button class="tab active" data-tab="individual" role="tab" aria-selected="true">Individual &amp; Password</button>
-      <button class="tab" data-tab="organization" role="tab" aria-selected="false">Org &amp; Staff Leaks</button>
-      <button class="tab" data-tab="brand" role="tab" aria-selected="false">Brand Radar</button>
-      <button class="tab" data-tab="pii-lab" role="tab" aria-selected="false">PII, Secrets &amp; File EXIF</button>
-      <button class="tab" data-tab="threat-feeds" role="tab" aria-selected="false">Threat Feeds Hub</button>
-      <button class="tab" data-tab="infra" role="tab" aria-selected="false">Infra &amp; Dark-Web</button>
-      <button class="tab" data-tab="ops" role="tab" aria-selected="false">Watchlists &amp; Ops</button>
+    <nav class="tabs" role="tablist" aria-label="Oranfe tools">
+      <button class="tab active" id="tabbtn-individual" data-tab="individual" role="tab" aria-selected="true" aria-controls="tab-individual">Individual</button>
+      <button class="tab" id="tabbtn-organization" data-tab="organization" role="tab" aria-selected="false" aria-controls="tab-organization" tabindex="-1">Organization</button>
+      <button class="tab" id="tabbtn-brand" data-tab="brand" role="tab" aria-selected="false" aria-controls="tab-brand" tabindex="-1">Brand radar</button>
+      <button class="tab" id="tabbtn-pii-lab" data-tab="pii-lab" role="tab" aria-selected="false" aria-controls="tab-pii-lab" tabindex="-1">Secrets &amp; files</button>
+      <button class="tab" id="tabbtn-threat-feeds" data-tab="threat-feeds" role="tab" aria-selected="false" aria-controls="tab-threat-feeds" tabindex="-1">Threat intel</button>
+      <button class="tab" id="tabbtn-ops" data-tab="ops" role="tab" aria-selected="false" aria-controls="tab-ops" tabindex="-1">Watchlists</button>
     </nav>
 
     <!-- TAB 1: INDIVIDUAL & ZERO-KNOWLEDGE PASSWORD -->
-    <section id="tab-individual" class="tab-panel active">
+    <section id="tab-individual" class="tab-panel active" role="tabpanel" aria-labelledby="tabbtn-individual">
       <div class="grid-2">
         <article class="card">
           <h2>Email, Phone &amp; Username Leak Check</h2>
@@ -155,7 +145,7 @@
     </section>
 
     <!-- TAB 2: ORGANIZATION & STAFF LEAKS -->
-    <section id="tab-organization" class="tab-panel">
+    <section id="tab-organization" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-organization">
       <div class="grid-2">
         <article class="card">
           <h2>Organization Domain &amp; Attack Surface OSINT</h2>
@@ -201,7 +191,7 @@
     </section>
 
     <!-- TAB 3: BRAND RADAR -->
-    <section id="tab-brand" class="tab-panel">
+    <section id="tab-brand" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-brand">
       <article class="card">
         <h2>Brand Impersonation, Typosquatting &amp; Phishing MX Radar</h2>
         <p class="muted small">
@@ -216,7 +206,7 @@
     </section>
 
     <!-- TAB 4: PII, SECRETS & FILE FORENSICS -->
-    <section id="tab-pii-lab" class="tab-panel">
+    <section id="tab-pii-lab" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-pii-lab">
       <div class="grid-2">
         <article class="card">
           <h2>Secret, Credential &amp; PII Leak Scanner</h2>
@@ -249,7 +239,7 @@
     </section>
 
     <!-- TAB 5: THREAT FEEDS & IOC HUB -->
-    <section id="tab-threat-feeds" class="tab-panel">
+    <section id="tab-threat-feeds" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-threat-feeds">
       <div class="grid-2">
         <article class="card">
           <h2>Multi-Feed Threat Intel &amp; Infostealer IOC Lookup</h2>
@@ -278,20 +268,22 @@
         </article>
 
         <article class="card">
-          <h2>CISA KEV CVE Checker &amp; Alert Webhook Tester</h2>
+          <h2>CISA KEV CVE Checker</h2>
           <p class="muted small">Cross-reference CVE IDs against CISA's Known Exploited Vulnerabilities (KEV) catalog (including active ransomware campaign flags).</p>
           <form id="form-cisa-kev" class="inline-form">
             <input type="text" id="kev-cves" placeholder="CVE-2024-3400, CVE-2021-44228" required>
             <button type="submit" class="btn btn-primary">Check CISA KEV</button>
           </form>
           <div id="kev-result" class="result-box hidden"></div>
-          <hr class="divider">
-          <h3>Slack / Discord / Teams / JSON Webhook (Auth Required)</h3>
-          <form id="form-webhook-test" class="inline-form">
-            <input type="url" id="wh-url" placeholder="https://hooks.slack.com/services/... (org_admin only)">
-            <button type="submit" class="btn btn-secondary">Send Test Alert</button>
+        </article>
+
+        <article class="card">
+          <h2>External IP &amp; CVE Exposure</h2>
+          <p class="muted small">Shodan InternetDB + CISA KEV. Correlates open ports, high-risk databases, CVEs, BGP/ASN, DNSBL blacklists and reverse PTR for a public IP. Private and metadata addresses are blocked.</p>
+          <form id="form-infra-scan" class="inline-form">
+            <input type="text" id="infra-ip" placeholder="1.1.1.1" required>
+            <button type="submit" class="btn btn-primary">Inspect Public IP &nearr;</button>
           </form>
-          <div id="wh-result" class="result-box hidden"></div>
         </article>
       </div>
 
@@ -304,44 +296,8 @@
       </article>
     </section>
 
-    <!-- TAB 6: INFRA & DARK-WEB CRAWL -->
-    <section id="tab-infra" class="tab-panel">
-      <div class="grid-2">
-        <article class="card">
-          <h2>External IP &amp; CVE Exposure (Shodan InternetDB + CISA KEV)</h2>
-          <p class="muted small">Strictly enforces SSRF RFC1918/metadata blocking. Correlates open ports, high-risk databases, CVEs, CISA KEV escalation, BGP/ASN, DNSBL blacklists, and Reverse PTR.</p>
-          <form id="form-infra-scan" class="inline-form">
-            <input type="text" id="infra-ip" placeholder="1.1.1.1" required>
-            <button type="submit" class="btn btn-primary">Inspect Public IP &nearr;</button>
-          </form>
-        </article>
-
-        <article class="card">
-          <h2>OPSEC Dark-Web &amp; Paste Leak Crawler (Authenticated)</h2>
-          <p class="muted small">
-            Fail-closed Tor <code>socks5h://</code> crawling (zero clearnet DNS leaks, SHA-256 mirror dedup, 5 MB cap). Requires authenticated organization session to prevent anonymous abuse.
-          </p>
-          <form id="form-crawl-scan" class="stack">
-            <label>Seed URL (<code>.onion</code> or authorized clearnet URL)
-              <input type="url" id="crawl-url" placeholder="https://example.com" required>
-            </label>
-            <div class="grid-2-tight">
-              <label>Max Pages (cap 25)
-                <input type="number" id="crawl-pages" value="5" min="1" max="25">
-              </label>
-              <label class="checkbox-row" style="margin-top: 22px;">
-                <input type="checkbox" id="crawl-tor" checked>
-                <span>Enforce Fail-Closed Tor (<code>socks5h://</code>)</span>
-              </label>
-            </div>
-            <button type="submit" class="btn btn-primary">Start Bounded Leak Crawl</button>
-          </form>
-        </article>
-      </div>
-    </section>
-
-    <!-- TAB 7: WATCHLISTS, PLAYBOOKS & TELEMETRY -->
-    <section id="tab-ops" class="tab-panel">
+    <!-- TAB 6: WATCHLISTS & PLAYBOOKS -->
+    <section id="tab-ops" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-ops">
       <div class="grid-2">
         <article class="card">
           <h2>Continuous Exposure Watchlist (Isolated Session)</h2>
@@ -378,14 +334,6 @@
           <div id="rag-results" class="list-stack"></div>
         </article>
       </div>
-
-      <article class="card" style="margin-top: 18px;">
-        <div class="row-between">
-          <h2>Four Golden Signals &amp; Provider Circuit Breakers</h2>
-          <button type="button" id="btn-refresh-metrics" class="btn btn-ghost">Refresh Metrics</button>
-        </div>
-        <pre id="metrics-json" class="code-box">Loading live telemetry…</pre>
-      </article>
     </section>
 
     <!-- VERCEL-STYLE LIVE SCAN INSPECTOR WINDOW -->
@@ -452,7 +400,7 @@
     <!-- RECENT SCANS HISTORY -->
     <section class="card" style="margin-top: 22px;">
       <div class="row-between">
-        <h2>Session Scan History (Isolated &amp; Cursor-Paginated)</h2>
+        <h2>Your recent scans</h2>
         <button type="button" id="btn-reload-scans" class="btn btn-ghost">Refresh</button>
       </div>
       <div id="recent-scans" class="list-stack"></div>
