@@ -12,18 +12,32 @@ def test_turnstile_production_strips_localhost_from_hostnames(monkeypatch):
     monkeypatch.setitem(
         config.config["turnstile"],
         "hostnames",
-        ["localhost", "127.0.0.1", "omni-scraper.vercel.app"],
+        ["localhost", "127.0.0.1", "https://omni-scraper-blond.vercel.app/"],
     )
     hosts = get_expected_hostnames()
-    assert "omni-scraper.vercel.app" in hosts
+    assert "omni-scraper-blond.vercel.app" in hosts
     assert "localhost" not in hosts
     assert "127.0.0.1" not in hosts
+
+
+def test_turnstile_public_sitekey_blocks_multiline_secret_leak(monkeypatch):
+    from omni_scraper.core.turnstile import get_public_sitekey
+
+    monkeypatch.setitem(
+        config.config["turnstile"],
+        "site_key",
+        "0x4AAAAAA_VALID_PART\u2028TURNSTILE_SECRET=0x4AAAAAA_LEAKED",
+    )
+    assert get_public_sitekey() == ""
+
+    monkeypatch.setitem(config.config["turnstile"], "site_key", "0x4AAAAAAValidSitekey12345")
+    assert get_public_sitekey() == "0x4AAAAAAValidSitekey12345"
 
 
 def test_turnstile_siteverify_enforces_action_hostname_and_fails_closed(monkeypatch):
     monkeypatch.setitem(config.config["platform"], "env", "production")
     monkeypatch.setitem(config.config["turnstile"], "secret", "test_secret_value")
-    monkeypatch.setitem(config.config["turnstile"], "site_key", "0x4AAAAA_TEST")
+    monkeypatch.setitem(config.config["turnstile"], "site_key", "0x4AAAAA_TEST_SITEKEY")
     monkeypatch.setitem(config.config["turnstile"], "hostnames", ["omni-scraper.vercel.app"])
 
     app = create_app(db_path=":memory:")
@@ -31,7 +45,7 @@ def test_turnstile_siteverify_enforces_action_hostname_and_fails_closed(monkeypa
         # Public config exposes sitekey + enabled, never secret
         cfg = client.get("/api/v1/config/public").json()["data"]
         assert cfg["turnstile_enabled"] is True
-        assert cfg["turnstile_site_key"] == "0x4AAAAA_TEST"
+        assert cfg["turnstile_site_key"] == "0x4AAAAA_TEST_SITEKEY"
         assert "secret" not in cfg
 
         # Missing token -> 403 fail closed

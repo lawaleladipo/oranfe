@@ -19,9 +19,21 @@
         sitekey: turnstileSiteKey,
         action: "run_scan",
         theme: theme,
-        callback: (tok) => { scanTurnstileToken = tok || ""; },
-        "expired-callback": () => { scanTurnstileToken = ""; },
-        "error-callback": () => { scanTurnstileToken = ""; },
+        callback: (tok) => {
+          scanTurnstileToken = tok || "";
+          const st = document.getElementById("turnstile-status");
+          if (st) st.textContent = "Verified — ready to launch scan.";
+        },
+        "expired-callback": () => {
+          scanTurnstileToken = "";
+          const st = document.getElementById("turnstile-status");
+          if (st) st.textContent = "Verification expired — please re-verify.";
+        },
+        "error-callback": () => {
+          scanTurnstileToken = "";
+          const st = document.getElementById("turnstile-status");
+          if (st) st.textContent = "Turnstile failed to load — verify allowed hostname in Cloudflare.";
+        },
       });
     }
     if (document.getElementById("tf-turnstile-widget") && tfWidgetId === undefined) {
@@ -392,6 +404,13 @@
       "Content-Type": "application/json",
       "Idempotency-Key": idemKey,
     };
+    if (turnstileEnabled && !scanTurnstileToken) {
+      const bar = document.getElementById("turnstile-bar");
+      const st = document.getElementById("turnstile-status");
+      if (st) st.textContent = "Please complete the Cloudflare Turnstile verification first.";
+      if (bar) bar.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
     if (turnstileEnabled && scanTurnstileToken) {
       headers["X-Turnstile-Token"] = scanTurnstileToken;
     }
