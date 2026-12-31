@@ -437,10 +437,84 @@
     }
   }
 
+  // A sample report is local-only: no exports, and a banner makes clear it is simulated.
+  function setReportMode(isSample) {
+    const banner = document.getElementById("sample-banner");
+    if (banner) banner.classList.toggle("hidden", !isSample);
+    ["export-md", "export-csv", "export-json"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.classList.toggle("hidden", isSample);
+    });
+    if (isSample) {
+      const note = document.getElementById("scan-note");
+      if (note) note.classList.add("hidden");
+    }
+  }
+
+  function renderSampleReport() {
+    if (activeEventSource) {
+      activeEventSource.close();
+      activeEventSource = null;
+    }
+    const findings = [
+      { severity: "critical", category: "infostealer_exposure", collector: "hudson_rock", confidence: "high",
+        title: "Corporate employee credentials observed in RedLine infostealer telemetry",
+        normalized_value: "fi***@acme-payments.example", source_url: "https://www.hudsonrock.com/threat-intelligence-cybercrime-tools" },
+      { severity: "high", category: "brand_impersonation", collector: "brand_radar", confidence: "high",
+        title: "Phishing-ready lookalike domain resolves with active MX mail servers",
+        normalized_value: "acme-payments-login.example", source_url: "" },
+      { severity: "medium", category: "email_security", collector: "domain_osint", confidence: "high",
+        title: "DMARC policy is set to monitoring-only (p=none)",
+        normalized_value: "v=DMARC1; p=none", source_url: "https://dmarc.org/overview/" },
+      { severity: "low", category: "attack_surface", collector: "crt_sh", confidence: "medium",
+        title: "Staging subdomain exposed in Certificate Transparency logs",
+        normalized_value: "staging-admin.acme-payments.example", source_url: "https://crt.sh/" },
+    ];
+    const job = {
+      id: "sample_report", scan_type: "organization", target: "acme-payments.example", status: "sample",
+      risk_score: 82, severity: "critical",
+      ai_analysis: {
+        risk_score: 82, severity: "critical",
+        executive_summary: "Observed 1 active infostealer credential exposure, 1 phishing-ready lookalike domain with live MX records, and a monitoring-only DMARC policy (p=none).",
+        attack_path_summary: "Adversaries can replay stolen browser session cookies from infostealer logs or send spoofed invoices from acme-payments-login.example.",
+        remediation_steps: [
+          { priority: "P0", action: "Revoke active SSO sessions and rotate passwords for exposed staff accounts",
+            rationale: "Infostealer malware captures session cookies alongside credentials; a password reset alone leaves stolen sessions active.",
+            source_url: "https://www.cisa.gov/known-exploited-vulnerabilities-catalog" },
+          { priority: "P1", action: "Enforce DMARC p=reject and start a registrar takedown for live lookalike MX domains",
+            rationale: "A permissive DMARC policy allows exact-domain spoofing, and active MX lookalikes enable business-email-compromise reply threads.",
+            source_url: "https://dmarc.org/overview/" },
+        ],
+        uncertainties: ["Sample demonstration report. Enter your own authorised email, domain or IP above to run a live scan."],
+        ai_meta: { provider: "sample", model: "none", latency_ms: 0 },
+      },
+    };
+    currentJobId = null;
+    latestScanPayload = { sample: true, job, findings };
+    document.getElementById("scan-workspace").classList.remove("hidden");
+    setReportMode(true);
+    setReportHeader(job);
+    document.getElementById("scan-meta").textContent = "Sample · Organisation scan";
+    updateRiskMeter(job.risk_score, job.severity, findings);
+    renderFindings(findings);
+    renderAiAnalysis(job.ai_analysis);
+    const fbRow = document.getElementById("ai-feedback-row");
+    if (fbRow) fbRow.classList.add("hidden");
+    const log = document.getElementById("sse-log");
+    if (log) {
+      log.innerHTML = "";
+      appendSseLine("sample_loaded", "Representative risk-ordered report loaded locally.");
+    }
+    document.getElementById("scan-workspace").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+  }
+  const sampleBtn = document.getElementById("btn-sample-report");
+  if (sampleBtn) sampleBtn.addEventListener("click", renderSampleReport);
+
   async function loadScanDetails(jobId) {
     currentJobId = jobId;
     const ws = document.getElementById("scan-workspace");
     ws.classList.remove("hidden");
+    setReportMode(false);
     document.getElementById("export-md").href = `/api/v1/scans/${encodeURIComponent(jobId)}/export?format=markdown`;
     document.getElementById("export-csv").href = `/api/v1/scans/${encodeURIComponent(jobId)}/export?format=csv`;
     document.getElementById("export-json").href = `/api/v1/scans/${encodeURIComponent(jobId)}/export?format=json`;
@@ -460,6 +534,7 @@
     }
     const ws = document.getElementById("scan-workspace");
     ws.classList.remove("hidden");
+    setReportMode(false);
     document.getElementById("sse-log").innerHTML = "";
     document.getElementById("ai-panel").innerHTML = '<div class="skeleton" aria-label="Scanning"><i></i><i></i><i></i></div>';
     document.getElementById("findings-list").innerHTML = "";

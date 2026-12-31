@@ -18,8 +18,8 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.webmanifest">
-  <script src="/static/theme.js?v=3"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=3">
+  <script src="/static/theme.js?v=4"></script>
+  <link rel="stylesheet" href="/static/styles.css?v=4">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -69,10 +69,12 @@
         <button type="button" class="try-btn" data-fill="example.com">example.com</button>
         <button type="button" class="try-btn" data-fill="8.8.8.8">8.8.8.8</button>
         <button type="button" class="try-btn" data-fill="name@example.com">name@example.com</button>
+        <span aria-hidden="true">·</span>
+        <button type="button" id="btn-sample-report" class="try-btn">See a sample report</button>
       </p>
 
       <div id="turnstile-bar" class="verify hidden">
-        <span id="turnstile-status" class="muted small">Complete the check to enable scans.</span>
+        <span id="turnstile-status" class="muted small" aria-live="polite">Complete the check to enable scans.</span>
         <div id="oranfe-turnstile-widget"></div>
       </div>
       <p id="notice" class="notice hidden" role="status" aria-live="polite"></p>
@@ -81,11 +83,12 @@
         <li>Passwords never leave your browser</li>
         <li>Pasted text is never stored</li>
         <li>No account needed</li>
+        <li>Live scans query public feeds · <a href="/privacy">Data handling</a></li>
       </ul>
     </section>
 
     <!-- The report: appears directly under the search box -->
-    <section id="scan-workspace" class="report wrap hidden" aria-label="Scan report">
+    <section id="scan-workspace" class="report wrap hidden" aria-label="Scan report" aria-live="polite">
       <div class="report-head">
         <div class="report-title">
           <p id="scan-meta" class="eyebrow"></p>
@@ -100,6 +103,9 @@
       </div>
 
       <p id="scan-note" class="scan-note hidden" role="note"></p>
+      <div id="sample-banner" class="scan-note hidden">
+        <strong>Sample report.</strong> Simulated output for <code>acme-payments.example</code>, ordered highest risk first. Run any live search above to scan your own assets.
+      </div>
 
       <pre id="raw-json-view" class="code-box hidden"></pre>
 
@@ -148,7 +154,7 @@
             </label>
             <button type="submit" class="btn btn-primary">Check password</button>
           </form>
-          <div id="pw-result" class="result-box hidden"></div>
+          <div id="pw-result" class="result-box hidden" aria-live="polite"></div>
         </div>
       </details>
 
@@ -210,7 +216,7 @@
             <button type="button" id="btn-gen-challenge" class="btn btn-secondary">Get TXT token</button>
             <button type="submit" class="btn btn-ghost">Verify</button>
           </form>
-          <div id="domain-verify-result" class="result-box hidden"></div>
+          <div id="domain-verify-result" class="result-box hidden" aria-live="polite"></div>
         </div>
       </details>
 
@@ -238,7 +244,7 @@
             </label>
             <button type="submit" class="btn btn-primary">Scan text</button>
           </form>
-          <div id="pii-result" class="result-box hidden"></div>
+          <div id="pii-result" class="result-box hidden" aria-live="polite"></div>
 
           <hr class="divider">
           <h3>File metadata</h3>
@@ -248,7 +254,7 @@
             </label>
             <button type="submit" class="btn btn-primary">Analyse file</button>
           </form>
-          <div id="file-meta-result" class="result-box hidden"></div>
+          <div id="file-meta-result" class="result-box hidden" aria-live="polite"></div>
         </div>
       </details>
 
@@ -273,7 +279,7 @@
               <button type="button" id="btn-tf-sse-scan" class="btn btn-secondary">Full scan</button>
             </div>
           </form>
-          <div id="tf-result" class="result-box hidden"></div>
+          <div id="tf-result" class="result-box hidden" aria-live="polite"></div>
 
           <hr class="divider">
           <h3>Known exploited vulnerabilities</h3>
@@ -281,7 +287,7 @@
             <input type="text" id="kev-cves" placeholder="CVE-2024-3400, CVE-2021-44228" aria-label="CVE identifiers" autocomplete="off" required>
             <button type="submit" class="btn btn-primary">Check CISA KEV</button>
           </form>
-          <div id="kev-result" class="result-box hidden"></div>
+          <div id="kev-result" class="result-box hidden" aria-live="polite"></div>
 
           <hr class="divider">
           <h3>Public IP exposure</h3>
@@ -330,7 +336,7 @@
             <input type="text" id="rag-query" placeholder="e.g. DMARC p=none, infostealer" aria-label="Search playbooks" autocomplete="off" required>
             <button type="submit" class="btn btn-secondary">Search</button>
           </form>
-          <div id="rag-results" class="list-stack"></div>
+          <div id="rag-results" class="list-stack" aria-live="polite"></div>
         </div>
       </details>
 
@@ -352,7 +358,7 @@
     <div class="foot-inner">
       <p class="foot-mark" aria-hidden="true">Oranfe</p>
       <div class="foot-row">
-        <span>Authorised defensive use only.</span>
+        <span>Oranfe (Ọ̀rànfẹ́) · Authorised defensive use only · MIT License</span>
         <nav aria-label="Footer">
           <a href="/privacy">Privacy</a>
           <a href="/terms">Ethical use</a>
@@ -362,6 +368,6 @@
     </div>
   </footer>
 
-  <script src="/static/app.js?v=3" defer></script>
+  <script src="/static/app.js?v=4" defer></script>
 </body>
 </html>
