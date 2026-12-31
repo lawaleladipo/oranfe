@@ -41,6 +41,11 @@ def test_threat_feeds_domain_enrichment_normalizes_all_findings():
         ),
         patch.object(
             engine,
+            "query_hudson_rock_urls",
+            new=AsyncMock(return_value={"provider": "hudson_rock_urls", "status": "clean", "employees_urls": [], "clients_urls": []}),
+        ),
+        patch.object(
+            engine,
             "query_ransomware_live",
             new=AsyncMock(
                 return_value={

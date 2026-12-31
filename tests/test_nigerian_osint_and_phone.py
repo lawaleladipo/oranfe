@@ -468,6 +468,26 @@ def test_domain_search_includes_staff_email_and_password_exposure_redacted():
             "_query_intelx",
             new=AsyncMock(return_value={"provider": "intelx", "status": "not_configured", "records": []}),
         ),
+        patch.object(
+            engine,
+            "_query_proxynova_comb",
+            new=AsyncMock(return_value={"provider": "proxynova_comb", "status": "clean", "total_records": 0, "emails": [], "password_records_count": 0}),
+        ),
+        patch.object(
+            engine.people_osint,
+            "discover_staff",
+            new=AsyncMock(
+                return_value={
+                    "domain": "acme.com",
+                    "people": [],
+                    "emails": [],
+                    "candidate_email_map": {},
+                    "email_pattern": "",
+                    "sources_queried": [],
+                    "configured_people_apis": [],
+                }
+            ),
+        ),
     ):
         res = asyncio.run(engine.check_domain_staff_exposure("acme.com", redact=True))
         assert res["exposed"] is True

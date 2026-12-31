@@ -359,10 +359,11 @@ class CryptoWalletInspector:
             "eth": f"https://etherscan.io/address/{clean_addr}",
             "tron": f"https://tronscan.org/#/address/{clean_addr}",
         }[network]
+        google_q = quote(f'"{clean_addr}" scam OR fraud OR hack')
         pivot_links = [
             {"label": "Chainabuse scam reports", "url": f"https://www.chainabuse.com/address/{quote(clean_addr)}"},
             {"label": f"{net_label.split()[0]} explorer", "url": explorer_url},
-            {"label": "Google scam mentions", "url": f"https://www.google.com/search?q={quote(f'\"{clean_addr}\" scam OR fraud OR hack')}"},
+            {"label": "Google scam mentions", "url": f"https://www.google.com/search?q={google_q}"},
         ]
 
         local_hits = self.storage.search_crawled_leaks(clean_addr, limit=10) if self.storage else []
