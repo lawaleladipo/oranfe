@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Hudson Rock Formatting & Source-Health Reliability Fixes:**
+  - Normalized Hudson Rock `stealerFamilies` dicts, `{url, occurrence}` URL object arrays, `thirdPartyDomains`, and affected machine lists on the backend (`threat_feeds.py`) and added recursive `formatEvidenceValue()` in `app.js` so `[object Object]` can never render in finding cards.
+  - Updated Hudson Rock domain finding titles to display actual non-zero metrics (including `third_party_staff=N` instead of `stealers=0, employees=0, users=0`) and added a transparent attribution note explaining free domain API boundaries vs. Tool 03 staff email audit / DeHashed / Intelligence X.
+  - Fixed false `"Incomplete result: 3 of 17 data sources could not be reached"` warnings on Vercel: `abuse.ch` URLhaus/ThreatFox HTTP `401`/`403` without `ABUSECH_AUTH_KEY` now reports `not_configured` (free key available from `https://auth.abuse.ch/`), and `crt.sh` now uses `deduplicate=Y` with automatic zero-key CertSpotter CT and HackerTarget passive DNS fallbacks.
 - **Vercel FastAPI Runtime Fix:** Moved `VercelPathRestoreMiddleware` directly onto the exported `FastAPI` `app` inside `create_app()` and exported the genuine `FastAPI` instance from `api/index.py` so both Vercel's FastAPI framework preset and rewrite-based deployments serve `/` and `/api/*` cleanly with zero `HTTP_404` routing mismatches.
 - **Phone Intelligence Upgrades & Clean Info Scoring:** Informational-only lookups (`info` severity) now score `0/100` (`clear`) instead of reporting a false exposure or adversary attack chain; phone-only scans display carrier, line type, region, timezone, and passive OSINT pivots, search the local dark-web/paste leak index across E.164/bare/national formats, correlate KòbòGuard's reputation ledger ("Reported in KòbòGuard"), and support optional authorized live phone APIs (IPQualityScore `IPQS_API_KEY` & Twilio Lookup v2 `TWILIO_ACCOUNT_SID`/`TWILIO_AUTH_TOKEN`) alongside Intelligence X & DeHashed.
 - **KòbòGuard Ecosystem Integration & Oranfe-Only Additions (35 Total Integrations):**

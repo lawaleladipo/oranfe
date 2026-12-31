@@ -479,3 +479,80 @@ def test_domain_search_includes_staff_email_and_password_exposure_redacted():
         assert "fi***@acme.com" in blob
         assert any(f["collector"] == "xposedornot_domain" and f["severity"] == "critical" for f in res["findings"])
         assert any(f["collector"] == "crawled_leak_index" and f["evidence"]["password_records_count"] == 1 for f in res["findings"])
+
+
+def test_hudson_rock_normalizes_stealer_families_urls_and_third_party_staff():
+    import subprocess
+    from pathlib import Path
+    from unittest.mock import MagicMock
+    from oranfe.modules.threat_feeds import ThreatFeedsEngine
+
+    raw_payload = {
+        "employees": 0,
+        "users": 0,
+        "third_parties": 2,
+        "stealers": [],
+        "stealerFamilies": {"RedLine": 1, "Lumma": 1, "total": 2},
+        "thirdPartyDomains": [{"domain": "vendor-portal.ng", "occurrence": 2}],
+        "data": {
+            "employees_urls": [{"url": "https://sso.acme.ng/login", "occurrence": 3}],
+            "clients_urls": [{"url": "https://app.acme.ng", "occurrence": 1}],
+        },
+    }
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = raw_payload
+
+    mock_client = AsyncMock()
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.get.return_value = mock_resp
+
+    engine = ThreatFeedsEngine()
+    with patch("oranfe.modules.threat_feeds.httpx.AsyncClient", return_value=mock_client):
+        res = asyncio.run(engine.query_hudson_rock("acme.ng", "domain"))
+
+    assert res["compromised"] is True
+    assert res["third_party_employees"] == 2
+    assert res["stealer_families"] == ["RedLine (1)", "Lumma (1)"]
+    assert res["third_party_domains"] == ["vendor-portal.ng (2)"]
+    assert "https://sso.acme.ng/login (3 hit(s))" in res["urls"]
+    assert "Third-party staff (2)" in res["attribution_note"]
+
+    # Enriching a domain with only third-party staff must show third_party_staff=2, not (stealers=0, employees=0, users=0)
+    with (
+        patch.object(engine, "query_hudson_rock", new=AsyncMock(return_value=res)),
+        patch.object(engine, "query_hudson_rock_urls", new=AsyncMock(return_value={"status": "clean", "employees_urls": [], "clients_urls": []})),
+        patch.object(engine, "query_ransomware_live", new=AsyncMock(return_value={"status": "clean", "victims": []})),
+        patch.object(engine, "query_alienvault_otx", new=AsyncMock(return_value={"status": "clean", "pulse_count": 0})),
+        patch.object(engine, "query_abusech_urlhaus", new=AsyncMock(return_value={"status": "not_configured", "matches": 0})),
+        patch.object(engine, "query_abusech_threatfox", new=AsyncMock(return_value={"status": "not_configured", "iocs": []})),
+        patch.object(engine, "query_virustotal", new=AsyncMock(return_value={"status": "not_configured"})),
+        patch.object(engine, "query_securitytrails", new=AsyncMock(return_value={"status": "not_configured"})),
+        patch.object(engine, "query_leakcheck", new=AsyncMock(return_value={"status": "not_configured"})),
+        patch.object(engine, "query_dehashed", new=AsyncMock(return_value={"status": "not_configured"})),
+    ):
+        enriched = asyncio.run(engine.enrich_indicator("acme.ng", kind="domain"))
+    hr_findings = [f for f in enriched["findings"] if f["collector"] == "hudson_rock"]
+    assert len(hr_findings) == 1
+    assert "third_party_staff=2" in hr_findings[0]["title"]
+    assert "stealers=0, employees=0, users=0" not in hr_findings[0]["title"]
+
+    # Verify frontend formatEvidenceValue never renders "[object Object]"
+    app_js = (Path(__file__).resolve().parents[1] / "src/oranfe/web/static/app.js").read_text(encoding="utf-8")
+    start = app_js.index("function formatEvidenceValue(val)")
+    end = app_js.index("function renderEvidenceRows(ev)")
+    fn_src = app_js[start:end]
+    node_script = (
+        fn_src
+        + "\nconst cases = ["
+        + "formatEvidenceValue({RedLine: 2, Lumma: 1, total: 3}),"
+        + "formatEvidenceValue([{url: 'https://sso.acme.ng', occurrence: 3}, {domain: 'partner.ng', count: 1}]),"
+        + "formatEvidenceValue({nested: {a: 1}})"
+        + "];\n"
+        + "if (cases.some((c) => c.includes('[object Object]'))) process.exit(1);\n"
+        + "console.log(JSON.stringify(cases));\n"
+    )
+    proc = subprocess.run(["node", "-e", node_script], capture_output=True, text=True, check=True)
+    assert "RedLine (2), Lumma (1)" in proc.stdout
+    assert "https://sso.acme.ng (3), partner.ng (1)" in proc.stdout
+    assert "[object Object]" not in proc.stdout

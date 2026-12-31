@@ -212,6 +212,77 @@ class ThreatFeedsEngine:
     # --- 1. Hudson Rock Cavalier (FREE Infostealer Malware Intelligence Suite) ---
 
     @staticmethod
+    def _format_stealer_families(raw_sf: Any) -> List[str]:
+        """Normalize Hudson Rock stealerFamilies (dict or list) into clean readable strings."""
+        out: List[str] = []
+        if isinstance(raw_sf, dict):
+            for k, v in raw_sf.items():
+                name = str(k or "").strip()
+                if not name or name.lower() == "total":
+                    continue
+                if isinstance(v, (int, float)) and v > 0:
+                    out.append(f"{name} ({int(v)})")
+                elif isinstance(v, dict):
+                    cnt = v.get("count") or v.get("occurrence") or v.get("total")
+                    out.append(f"{name} ({cnt})" if cnt else name)
+                elif isinstance(v, str) and v.strip():
+                    out.append(f"{name} ({v.strip()})")
+        elif isinstance(raw_sf, list):
+            for item in raw_sf:
+                if isinstance(item, dict):
+                    name = str(item.get("name") or item.get("family") or item.get("stealer") or "").strip()
+                    cnt = item.get("count") or item.get("occurrence")
+                    if name:
+                        out.append(f"{name} ({cnt})" if cnt else name)
+                elif item:
+                    out.append(str(item).strip())
+        return out[:15]
+
+    @staticmethod
+    def _extract_hr_urls(raw_items: Any, limit: int = 25) -> List[str]:
+        """Normalize Hudson Rock URL entries (strings or {url, occurrence} dicts) into clean strings."""
+        out: List[str] = []
+        seen = set()
+        if not isinstance(raw_items, list):
+            return out
+        for item in raw_items:
+            if isinstance(item, dict):
+                url_val = str(item.get("url") or item.get("domain") or item.get("hostname") or "").strip()
+                occ = item.get("occurrence") or item.get("count")
+                if not url_val or url_val in seen:
+                    continue
+                seen.add(url_val)
+                out.append(f"{url_val} ({occ} hit(s))" if occ else url_val)
+            elif isinstance(item, str) and item.strip():
+                u = item.strip()
+                if u not in seen:
+                    seen.add(u)
+                    out.append(u)
+            if len(out) >= limit:
+                break
+        return out
+
+    @staticmethod
+    def _extract_hr_third_party_domains(raw: Dict[str, Any]) -> List[str]:
+        """Extract affected third-party / vendor domains from Hudson Rock search-by-domain payloads."""
+        raw_tp = raw.get("thirdPartyDomains") or raw.get("third_party_domains") or []
+        out: List[str] = []
+        if isinstance(raw_tp, list):
+            for item in raw_tp[:20]:
+                if isinstance(item, dict):
+                    dom = str(item.get("domain") or item.get("url") or item.get("name") or "").strip()
+                    occ = item.get("occurrence") or item.get("count")
+                    if dom:
+                        out.append(f"{dom} ({occ})" if occ else dom)
+                elif isinstance(item, str) and item.strip():
+                    out.append(item.strip())
+        elif isinstance(raw_tp, dict):
+            for k, v in list(raw_tp.items())[:20]:
+                if k:
+                    out.append(f"{k} ({v})" if v else str(k))
+        return out
+
+    @staticmethod
     def normalize_apk_identifier(raw_input: str) -> str:
         """Extract Android APK package ID from either a Google Play URL or bare package name."""
         text = (raw_input or "").strip()
@@ -263,37 +334,106 @@ class ThreatFeedsEngine:
                     third_parties = int(raw.get("third_parties", 0) or 0)
                     total_corp_svcs = int(raw.get("totalCorporateServices", 0) or 0)
                     total_user_svcs = int(raw.get("totalUserServices", 0) or 0)
-                    stealer_families = raw.get("stealerFamilies") or {}
-                    applications = raw.get("applications") or []
+                    stealer_families = self._format_stealer_families(raw.get("stealerFamilies"))
+                    third_party_domains = self._extract_hr_third_party_domains(raw)
+                    data_block = raw.get("data") if isinstance(raw.get("data"), dict) else {}
                     stats = raw.get("stats") if isinstance(raw.get("stats"), dict) else {}
+                    emp_urls = self._extract_hr_urls(
+                        data_block.get("employees_urls")
+                        or stats.get("employees_urls")
+                        or raw.get("employees_urls")
+                        or []
+                    )
+                    cli_urls = self._extract_hr_urls(
+                        data_block.get("clients_urls")
+                        or stats.get("clients_urls")
+                        or raw.get("clients_urls")
+                        or []
+                    )
+                    extra_urls = self._extract_hr_urls(
+                        data_block.get("all_urls")
+                        or data_block.get("third_party_urls")
+                        or raw.get("third_party_urls")
+                        or []
+                    )
+                    applications = self._extract_hr_urls(raw.get("applications") or [], limit=15)
                     emp_pw_stats = raw.get("employee_passwords") or stats.get("employees_passwords") or {}
                     user_pw_stats = raw.get("user_passwords") or stats.get("users_passwords") or {}
                     compromised = bool(stealers or employees > 0 or users > 0 or third_parties > 0)
-                    safe_stealers = [
-                        {
+                    safe_stealers = []
+                    affected_machines: List[str] = []
+                    for s in stealers[:10]:
+                        if not isinstance(s, dict):
+                            continue
+                        top_logins = self._extract_hr_urls(s.get("top_logins") or [], limit=8)
+                        entry = {
                             "date_compromised": s.get("date_compromised"),
                             "malware_path": str(s.get("malware_path", ""))[:120],
                             "operating_system": s.get("operating_system"),
                             "computer_name": s.get("computer_name"),
-                            "antiviruses": s.get("antiviruses", [])[:5],
-                            "top_logins": s.get("top_logins", [])[:8],
+                            "antiviruses": [str(a) for a in (s.get("antiviruses") or [])[:5] if a],
+                            "top_logins": top_logins,
                         }
-                        for s in stealers[:10]
-                    ]
+                        safe_stealers.append(entry)
+                        if not stealer_families and s.get("stealer_family"):
+                            sf_name = str(s.get("stealer_family")).strip()
+                            if sf_name and sf_name not in stealer_families:
+                                stealer_families.append(sf_name)
+                        parts = [
+                            p
+                            for p in (
+                                str(s.get("computer_name") or "").strip(),
+                                str(s.get("operating_system") or "").strip(),
+                                str(s.get("date_compromised") or "").strip(),
+                            )
+                            if p
+                        ]
+                        if parts:
+                            affected_machines.append(" · ".join(parts))
+
+                    all_urls: List[str] = []
+                    for u in emp_urls[:8] + cli_urls[:8] + extra_urls[:8]:
+                        if u not in all_urls:
+                            all_urls.append(u)
+                    all_urls = all_urls[:12]
+                    if not all_urls and safe_stealers:
+                        all_urls = [u for st in safe_stealers for u in st.get("top_logins", [])][:10]
+
+                    attribution_note = ""
+                    if compromised and not safe_stealers and kind == "domain":
+                        tp_prefix = (
+                            f"Third-party staff ({third_parties}) refers to employees of external vendors/partners "
+                            f"whose infected machines had saved logins for '{clean}'. "
+                            if third_parties > 0
+                            else ""
+                        )
+                        attribution_note = (
+                            f"{tp_prefix}Hudson Rock's free domain API publishes aggregate infection counts, stealer "
+                            "families, compromised URLs, and third-party vendor domains without releasing individual "
+                            "staff email addresses or plaintext passwords. Check specific staff emails in Tool 03 "
+                            "(Staff email audit) or configure DeHashed / Intelligence X to enumerate masked staff accounts."
+                        )
+
                     return {
                         "provider": "hudson_rock",
                         "status": "compromised" if compromised else "clean",
                         "compromised": compromised,
-                        "stealer_records": len(stealers),
+                        "stealer_records": len(safe_stealers),
                         "employees_compromised": employees,
                         "users_compromised": users,
                         "third_party_employees": third_parties,
+                        "third_party_domains": third_party_domains,
                         "total_corporate_services": total_corp_svcs,
                         "total_user_services": total_user_svcs,
-                        "stealer_families": stealer_families if isinstance(stealer_families, dict) else {},
+                        "stealer_families": stealer_families,
                         "employee_password_strength": emp_pw_stats if isinstance(emp_pw_stats, dict) else {},
                         "user_password_strength": user_pw_stats if isinstance(user_pw_stats, dict) else {},
-                        "applications": applications[:15] if isinstance(applications, list) else [],
+                        "applications": applications,
+                        "urls": all_urls,
+                        "employees_urls": emp_urls,
+                        "clients_urls": cli_urls,
+                        "affected_machines": affected_machines,
+                        "attribution_note": attribution_note,
                         "last_employee_compromised": raw.get("last_employee_compromised") or "",
                         "last_user_compromised": raw.get("last_user_compromised") or "",
                         "stealers": safe_stealers,
@@ -339,16 +479,8 @@ class ThreatFeedsEngine:
                         return {"provider": "hudson_rock_urls", "status": "degraded", "employees_urls": [], "clients_urls": []}
                     raw = resp.json() or {}
                     data = raw.get("data") if isinstance(raw.get("data"), dict) else raw
-                    emp_urls = [
-                        u.get("url") if isinstance(u, dict) else str(u)
-                        for u in (data.get("employees_urls") or [])[:25]
-                    ]
-                    cli_urls = [
-                        u.get("url") if isinstance(u, dict) else str(u)
-                        for u in (data.get("clients_urls") or [])[:25]
-                    ]
-                    emp_urls = [u for u in emp_urls if u]
-                    cli_urls = [u for u in cli_urls if u]
+                    emp_urls = self._extract_hr_urls(data.get("employees_urls") or [])
+                    cli_urls = self._extract_hr_urls(data.get("clients_urls") or [])
                     return {
                         "provider": "hudson_rock_urls",
                         "status": "exposed" if (emp_urls or cli_urls) else "clean",
@@ -488,7 +620,7 @@ class ThreatFeedsEngine:
                         "employees_compromised": employees,
                         "third_party_employees": third_parties,
                         "stealer_records": len(stealers),
-                        "stealer_families": raw.get("stealerFamilies") if isinstance(raw.get("stealerFamilies"), dict) else {},
+                        "stealer_families": self._format_stealer_families(raw.get("stealerFamilies")),
                         "last_user_compromised": raw.get("last_user_compromised") or "",
                         "message": raw.get("message", ""),
                         "play_store_url": f"https://play.google.com/store/apps/details?id={quote(pkg)}",
@@ -540,6 +672,10 @@ class ThreatFeedsEngine:
                 self.query_hudson_rock_urls(clean),
             )
             if dom_res.get("compromised"):
+                merged_dom_urls: List[str] = list(dom_res.get("urls") or [])
+                for u in (urls_res.get("employees_urls") or [])[:8] + (urls_res.get("clients_urls") or [])[:8]:
+                    if u not in merged_dom_urls:
+                        merged_dom_urls.append(u)
                 findings.append(
                     {
                         "collector": "hudson_rock",
@@ -548,7 +684,7 @@ class ThreatFeedsEngine:
                         "title": (
                             f"Corporate & Supply-Chain Infostealer Exposure on '{clean}' "
                             f"(employees={dom_res.get('employees_compromised', 0)}, users={dom_res.get('users_compromised', 0)}, "
-                            f"third_parties={dom_res.get('third_party_employees', 0)})"
+                            f"third_party_staff={dom_res.get('third_party_employees', 0)})"
                         ),
                         "entity_type": "domain",
                         "normalized_value": clean,
@@ -558,8 +694,13 @@ class ThreatFeedsEngine:
                             "employees_compromised": dom_res.get("employees_compromised", 0),
                             "users_compromised": dom_res.get("users_compromised", 0),
                             "third_party_employees": dom_res.get("third_party_employees", 0),
-                            "stealer_families": list((dom_res.get("stealer_families") or {}).keys())[:8],
-                            "urls": (urls_res.get("employees_urls") or [])[:8],
+                            "third_party_domains": dom_res.get("third_party_domains") or [],
+                            "affected_machines": dom_res.get("affected_machines") or [],
+                            "stealer_families": self._format_stealer_families(dom_res.get("stealer_families"))[:8],
+                            "urls": merged_dom_urls[:12],
+                            "employees_urls": (urls_res.get("employees_urls") or dom_res.get("employees_urls") or [])[:8],
+                            "clients_urls": (urls_res.get("clients_urls") or dom_res.get("clients_urls") or [])[:8],
+                            "attribution_note": dom_res.get("attribution_note") or "",
                             "pivot_links": pivot_links,
                         },
                     }
@@ -619,7 +760,7 @@ class ThreatFeedsEngine:
                         "evidence": {
                             "users_compromised": apk_res.get("users_compromised", 0),
                             "employees_compromised": apk_res.get("employees_compromised", 0),
-                            "stealer_families": list((apk_res.get("stealer_families") or {}).keys())[:8],
+                            "stealer_families": self._format_stealer_families(apk_res.get("stealer_families"))[:8],
                             "pivot_links": apk_pivots,
                         },
                     }
@@ -680,6 +821,15 @@ class ThreatFeedsEngine:
             display = mask_sensitive(clean, "email") if (redact and selected == "email") else clean
         hr_res = await self.query_hudson_rock(clean, selected)
         if hr_res.get("compromised"):
+            parts = []
+            if hr_res.get("stealer_records"):
+                parts.append(f"stealers={hr_res['stealer_records']}")
+            if hr_res.get("employees_compromised"):
+                parts.append(f"employees={hr_res['employees_compromised']}")
+            if hr_res.get("users_compromised"):
+                parts.append(f"users={hr_res['users_compromised']}")
+            if hr_res.get("third_party_employees"):
+                parts.append(f"third_party_staff={hr_res['third_party_employees']}")
             findings.append(
                 {
                     "collector": "hudson_rock",
@@ -687,7 +837,7 @@ class ThreatFeedsEngine:
                     "severity": "critical",
                     "title": (
                         f"Infostealer Malware Compromise Telemetry Detected for {selected} "
-                        f"(stealers={hr_res.get('stealer_records', 0)}, employees={hr_res.get('employees_compromised', 0)}, users={hr_res.get('users_compromised', 0)})"
+                        f"({', '.join(parts) or 'compromise telemetry matched'})"
                     ),
                     "entity_type": selected,
                     "normalized_value": display,
@@ -695,7 +845,9 @@ class ThreatFeedsEngine:
                     "confidence": "verified",
                     "evidence": {
                         "stealers_count": hr_res.get("stealer_records", 0),
-                        "urls": [u for s in (hr_res.get("stealers") or []) for u in (s.get("top_logins") or [])][:10],
+                        "affected_machines": hr_res.get("affected_machines") or [],
+                        "stealer_families": self._format_stealer_families(hr_res.get("stealer_families"))[:8],
+                        "urls": (hr_res.get("urls") or [u for s in (hr_res.get("stealers") or []) for u in (s.get("top_logins") or [])])[:10],
                         "pivot_links": pivot_links,
                     },
                 }
@@ -926,12 +1078,26 @@ class ThreatFeedsEngine:
                             data={"host": indicator},
                             headers=headers,
                         )
+                    if resp.status_code in (401, 403) and not self.abusech_key:
+                        return {
+                            "provider": "abusech_urlhaus",
+                            "status": "not_configured",
+                            "matches": 0,
+                            "note": "abuse.ch requires a free Auth-Key (set ABUSECH_AUTH_KEY from https://auth.abuse.ch/).",
+                        }
                     if resp.status_code >= 500 or resp.status_code == 429:
                         resp.raise_for_status()
                     if resp.status_code != 200:
                         return {"provider": "abusech_urlhaus", "status": "degraded", "matches": 0}
                     raw = resp.json() or {}
                     qstatus = raw.get("query_status")
+                    if str(qstatus or "").lower() in ("unauthorized", "invalid_api_key", "no_auth_key") and not self.abusech_key:
+                        return {
+                            "provider": "abusech_urlhaus",
+                            "status": "not_configured",
+                            "matches": 0,
+                            "note": "abuse.ch requires a free Auth-Key (set ABUSECH_AUTH_KEY from https://auth.abuse.ch/).",
+                        }
                     if qstatus != "ok":
                         return {"provider": "abusech_urlhaus", "status": "clean", "matches": 0}
                     urls = raw.get("urls") or []
@@ -969,12 +1135,27 @@ class ThreatFeedsEngine:
                         json={"query": "search_ioc", "search_term": indicator},
                         headers=headers,
                     )
+                    if resp.status_code in (401, 403) and not self.abusech_key:
+                        return {
+                            "provider": "abusech_threatfox",
+                            "status": "not_configured",
+                            "iocs": [],
+                            "note": "abuse.ch requires a free Auth-Key (set ABUSECH_AUTH_KEY from https://auth.abuse.ch/).",
+                        }
                     if resp.status_code >= 500 or resp.status_code == 429:
                         resp.raise_for_status()
                     if resp.status_code != 200:
                         return {"provider": "abusech_threatfox", "status": "degraded", "iocs": []}
                     raw = resp.json() or {}
-                    if raw.get("query_status") != "ok":
+                    qstatus = raw.get("query_status")
+                    if str(qstatus or "").lower() in ("unauthorized", "invalid_api_key", "no_auth_key") and not self.abusech_key:
+                        return {
+                            "provider": "abusech_threatfox",
+                            "status": "not_configured",
+                            "iocs": [],
+                            "note": "abuse.ch requires a free Auth-Key (set ABUSECH_AUTH_KEY from https://auth.abuse.ch/).",
+                        }
+                    if qstatus != "ok":
                         return {"provider": "abusech_threatfox", "status": "clean", "iocs": []}
                     items = raw.get("data") or []
                     return {
@@ -1472,21 +1653,55 @@ class ThreatFeedsEngine:
 
         # Normalize high-signal findings from all returned feeds
         hr_data = feeds.get("hudson_rock") or {}
+        hr_urls_data = feeds.get("hudson_rock_urls") or {}
         if hr_data.get("compromised"):
+            merged_urls = list(hr_data.get("urls") or [])
+            for u in (hr_urls_data.get("employees_urls") or [])[:8] + (hr_urls_data.get("clients_urls") or [])[:8]:
+                if u not in merged_urls:
+                    merged_urls.append(u)
+            hr_ev = dict(hr_data)
+            if merged_urls:
+                hr_ev["urls"] = merged_urls[:12]
+            metric_parts = []
+            if hr_data.get("stealer_records"):
+                metric_parts.append(f"stealers={hr_data['stealer_records']}")
+            if hr_data.get("employees_compromised"):
+                metric_parts.append(f"employees={hr_data['employees_compromised']}")
+            if hr_data.get("users_compromised"):
+                metric_parts.append(f"users={hr_data['users_compromised']}")
+            if hr_data.get("third_party_employees"):
+                metric_parts.append(f"third_party_staff={hr_data['third_party_employees']}")
+            metric_summary = ", ".join(metric_parts) or "compromise telemetry matched"
             findings.append(
                 {
                     "collector": "hudson_rock",
                     "category": "infostealer",
                     "severity": "critical",
-                    "title": (
-                        f"Infostealer Malware Compromise Telemetry Detected via Hudson Rock "
-                        f"(stealers={hr_data.get('stealer_records', 0)}, employees={hr_data.get('employees_compromised', 0)}, users={hr_data.get('users_compromised', 0)})"
-                    ),
+                    "title": f"Infostealer Malware Compromise Telemetry Detected via Hudson Rock ({metric_summary})",
                     "entity_type": detected,
                     "normalized_value": display,
                     "source_url": hr_data.get("source_url"),
                     "confidence": "verified",
-                    "evidence": hr_data,
+                    "evidence": hr_ev,
+                }
+            )
+        if hr_urls_data.get("employees_urls") or hr_urls_data.get("clients_urls"):
+            all_hr_urls = (hr_urls_data.get("employees_urls") or [])[:10] + (hr_urls_data.get("clients_urls") or [])[:10]
+            findings.append(
+                {
+                    "collector": "hudson_rock_urls",
+                    "category": "attack_surface",
+                    "severity": "high" if hr_urls_data.get("employees_urls") else "medium",
+                    "title": f"Infostealer Logs Exposed {hr_urls_data.get('total_urls', len(all_hr_urls))} Corporate / Client URL(s) on '{display}'",
+                    "entity_type": detected,
+                    "normalized_value": display,
+                    "source_url": hr_urls_data.get("source_url"),
+                    "confidence": "verified",
+                    "evidence": {
+                        "urls": all_hr_urls[:12],
+                        "employees_urls": (hr_urls_data.get("employees_urls") or [])[:8],
+                        "clients_urls": (hr_urls_data.get("clients_urls") or [])[:8],
+                    },
                 }
             )
 

@@ -473,12 +473,33 @@
     if (fbRow) fbRow.classList.remove("hidden");
   }
 
+  function formatEvidenceValue(val) {
+    if (val === undefined || val === null || val === "") return "";
+    if (Array.isArray(val)) {
+      return val.map((item) => formatEvidenceValue(item)).filter(Boolean).join(", ");
+    }
+    if (typeof val === "object") {
+      // Friendly formatting for structured OSINT objects (never emit "[object Object]")
+      const primary = val.url || val.domain || val.name || val.email || val.breach || val.ioc || val.malware || val.keyword || val.title;
+      if (primary) {
+        const count = val.occurrence ?? val.count ?? val.hits;
+        return count !== undefined && count !== null && count !== "" ? `${primary} (${count})` : String(primary);
+      }
+      const pairs = Object.entries(val)
+        .filter(([k, v]) => k.toLowerCase() !== "total" && v !== undefined && v !== null && v !== "" && v !== 0 && v !== false)
+        .slice(0, 8)
+        .map(([k, v]) => (typeof v === "number" ? `${k} (${v})` : `${k}: ${formatEvidenceValue(v)}`));
+      return pairs.join(", ");
+    }
+    return String(val);
+  }
+
   function renderEvidenceRows(ev) {
     if (!ev || typeof ev !== "object") return "";
     const rows = [];
     const add = (label, val, isCode = false) => {
-      if (val === undefined || val === null || val === "" || (Array.isArray(val) && !val.length)) return;
-      const text = Array.isArray(val) ? val.join(", ") : String(val);
+      const text = formatEvidenceValue(val);
+      if (!text) return;
       rows.push(`<dt>${esc(label)}</dt><dd>${isCode ? `<code>${esc(text)}</code>` : esc(text)}</dd>`);
     };
     add("Breach site", ev.breach_name || ev.name);
@@ -501,7 +522,7 @@
       const summaryPairs = Object.entries(ev.employee_password_strength)
         .filter(([, v]) => v !== null && v !== undefined && v !== "")
         .slice(0, 5)
-        .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`);
+        .map(([k, v]) => `${k}: ${formatEvidenceValue(v)}`);
       if (summaryPairs.length) add("Employee password stats", summaryPairs.join(" · "), true);
     }
     add("Emergency recovery", ev.recovery_code);
@@ -544,9 +565,14 @@
     add("Compromised employees", ev.employees_compromised);
     add("Compromised users", ev.users_compromised);
     add("Third-party staff", ev.third_party_employees);
+    add("Third-party domains", ev.third_party_domains, true);
+    add("Affected machines", ev.affected_machines, true);
     add("Stealer families", ev.stealer_families, true);
     add("Matched companies", ev.companies, true);
     add("Compromised URLs", ev.urls);
+    add("Employee URLs", ev.employees_urls);
+    add("Client URLs", ev.clients_urls);
+    add("Attribution note", ev.attribution_note);
     add("Open ports", ev.ports, true);
     add("CVEs", ev.vulns || ev.cves, true);
     add("Lookalikes", ev.lookalikes);

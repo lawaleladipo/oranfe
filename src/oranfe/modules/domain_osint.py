@@ -286,63 +286,126 @@ class DomainOSINTCollector:
         clean = validate_domain(domain)
         cache_key = f"crtsh:{clean}"
 
+        def _build_ct_result(
+            subs: set, wildcards: set, issuers: set, *, source_url: str, provider: str
+        ) -> Dict[str, Any]:
+            ordered = sorted(subs)
+            sensitive = [
+                s
+                for s in ordered
+                if any(
+                    kw in s[: -len(clean)].lower().split(".")
+                    or any(kw in part for part in s[: -len(clean)].lower().split("."))
+                    for kw in SENSITIVE_SUBDOMAIN_KEYWORDS
+                )
+            ]
+            return {
+                "status": "ok",
+                "provider": provider,
+                "total_subdomains": len(ordered),
+                "subdomains": ordered[:limit],
+                "sensitive_subdomains": sensitive[:40],
+                "wildcards": sorted(wildcards)[:20],
+                "ca_issuers": sorted(issuers)[:10],
+                "source_url": source_url,
+            }
+
         async def _load() -> Dict[str, Any]:
             cb = self.circuits.get("crtsh")
 
             async def _req() -> Dict[str, Any]:
-                async with httpx.AsyncClient(timeout=max(self.timeout, 15.0)) as client:
-                    resp = await client.get(
-                        "https://crt.sh/",
-                        params={"q": f"%.{clean}", "output": "json"},
-                        headers={"User-Agent": "Oranfe/1.0"},
-                    )
-                    if resp.status_code >= 500 or resp.status_code == 429:
-                        resp.raise_for_status()
-                    if resp.status_code != 200:
-                        return {"status": "degraded", "subdomains": [], "sensitive_subdomains": []}
-                    rows = resp.json() or []
-                    subs = set()
-                    issuers = set()
-                    wildcards = set()
-                    for row in rows[:500]:
-                        if row.get("issuer_name"):
-                            issuers.add(str(row["issuer_name"])[:120])
-                        for name in str(row.get("name_value", "")).splitlines():
-                            n = name.strip().lower().rstrip(".")
-                            if not n:
-                                continue
-                            if n.startswith("*."):
-                                wildcards.add(n)
-                                n = n[2:]
-                            if n == clean or n.endswith(f".{clean}"):
-                                subs.add(n)
-                    ordered = sorted(subs)
-                    sensitive = [
-                        s
-                        for s in ordered
-                        if any(
-                            kw in s[: -len(clean)].lower().split(".")
-                            or any(kw in part for part in s[: -len(clean)].lower().split("."))
-                            for kw in SENSITIVE_SUBDOMAIN_KEYWORDS
+                # 1. Primary: crt.sh with deduplicate=Y (much lighter/faster than raw query)
+                try:
+                    async with httpx.AsyncClient(timeout=min(self.timeout, 8.0)) as client:
+                        resp = await client.get(
+                            "https://crt.sh/",
+                            params={"q": f"%.{clean}", "output": "json", "deduplicate": "Y"},
+                            headers={"User-Agent": "Oranfe/1.2"},
                         )
-                    ]
-                    return {
-                        "status": "ok",
-                        "total_subdomains": len(ordered),
-                        "subdomains": ordered[:limit],
-                        "sensitive_subdomains": sensitive[:40],
-                        "wildcards": sorted(wildcards)[:20],
-                        "ca_issuers": sorted(issuers)[:10],
-                        "source_url": f"https://crt.sh/?q=%25.{clean}",
-                    }
+                        if resp.status_code == 200:
+                            rows = resp.json() or []
+                            subs, issuers, wildcards = set(), set(), set()
+                            for row in rows[:500]:
+                                if row.get("issuer_name"):
+                                    issuers.add(str(row["issuer_name"])[:120])
+                                for name in str(row.get("name_value", "")).splitlines():
+                                    n = name.strip().lower().rstrip(".")
+                                    if not n:
+                                        continue
+                                    if n.startswith("*."):
+                                        wildcards.add(n)
+                                        n = n[2:]
+                                    if n == clean or n.endswith(f".{clean}"):
+                                        subs.add(n)
+                            return _build_ct_result(
+                                subs,
+                                wildcards,
+                                issuers,
+                                source_url=f"https://crt.sh/?q=%25.{clean}",
+                                provider="crtsh",
+                            )
+                except Exception as exc:
+                    logger.warning(f"crt.sh CT lookup degraded for {clean}, trying CertSpotter fallback: {exc}")
 
-            return await cb.call(
-                lambda: async_retry(
-                    _req,
-                    max_retries=1,
-                    retry_if=lambda e: isinstance(e, (httpx.HTTPError, httpx.TimeoutException)),
-                )
-            )
+                # 2. Fallback: CertSpotter public Certificate Transparency API (zero-key)
+                try:
+                    async with httpx.AsyncClient(timeout=min(self.timeout, 8.0)) as client:
+                        resp = await client.get(
+                            "https://api.certspotter.com/v1/issuances",
+                            params={
+                                "domain": clean,
+                                "include_subdomains": "true",
+                                "expand": "dns_names",
+                            },
+                            headers={"User-Agent": "Oranfe/1.2"},
+                        )
+                        if resp.status_code == 200:
+                            rows = resp.json() or []
+                            subs, wildcards = set(), set()
+                            for row in rows[:400]:
+                                for name in row.get("dns_names") or []:
+                                    n = str(name).strip().lower().rstrip(".")
+                                    if not n:
+                                        continue
+                                    if n.startswith("*."):
+                                        wildcards.add(n)
+                                        n = n[2:]
+                                    if n == clean or n.endswith(f".{clean}"):
+                                        subs.add(n)
+                            return _build_ct_result(
+                                subs,
+                                wildcards,
+                                set(),
+                                source_url=f"https://crt.sh/?q=%25.{clean}",
+                                provider="certspotter_ct",
+                            )
+                except Exception as exc:
+                    logger.warning(f"CertSpotter CT fallback degraded for {clean}, trying HackerTarget: {exc}")
+
+                # 3. Fallback: HackerTarget passive hostsearch (zero-key)
+                async with httpx.AsyncClient(timeout=min(self.timeout, 8.0)) as client:
+                    resp = await client.get(
+                        "https://api.hackertarget.com/hostsearch/",
+                        params={"q": clean},
+                        headers={"User-Agent": "Oranfe/1.2"},
+                    )
+                    if resp.status_code == 200 and "API count exceeded" not in resp.text and "error" not in resp.text[:40].lower():
+                        subs = set()
+                        for line in resp.text.splitlines()[:400]:
+                            host = line.split(",")[0].strip().lower().rstrip(".")
+                            if host == clean or host.endswith(f".{clean}"):
+                                subs.add(host)
+                        return _build_ct_result(
+                            subs,
+                            set(),
+                            set(),
+                            source_url=f"https://crt.sh/?q=%25.{clean}",
+                            provider="hackertarget_dns",
+                        )
+                    resp.raise_for_status()
+                    return {"status": "degraded", "subdomains": [], "sensitive_subdomains": []}
+
+            return await cb.call(_req)
 
         try:
             data, _ = await self.cache.get_or_load(cache_key, _load, ttl=1200)

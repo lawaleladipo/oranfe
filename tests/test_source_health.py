@@ -112,3 +112,59 @@ def test_healthy_scan_has_no_warning():
 def test_page_has_the_warning_element():
     with TestClient(create_app(db_path=":memory:")) as c:
         assert 'id="scan-warning"' in c.get("/").text
+
+
+def test_abusech_401_without_key_is_not_configured_not_unavailable():
+    import asyncio
+    from unittest.mock import MagicMock
+    from oranfe.modules.threat_feeds import ThreatFeedsEngine
+
+    mock_resp = MagicMock()
+    mock_resp.status_code = 401
+    mock_client = AsyncMock()
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.post.return_value = mock_resp
+
+    engine = ThreatFeedsEngine()
+    engine.abusech_key = ""
+    with patch("oranfe.modules.threat_feeds.httpx.AsyncClient", return_value=mock_client):
+        urlh = asyncio.run(engine.query_abusech_urlhaus("example.com", "host"))
+        tf = asyncio.run(engine.query_abusech_threatfox("example.com"))
+
+    assert urlh["status"] == "not_configured"
+    assert tf["status"] == "not_configured"
+    health = collect_source_health({"threat_feeds": {"abusech_urlhaus": urlh, "abusech_threatfox": tf}})
+    assert health["unavailable"] == []
+
+
+def test_crtsh_falls_back_to_certspotter_on_503():
+    import asyncio
+    from unittest.mock import MagicMock
+    from oranfe.modules.domain_osint import DomainOSINTCollector
+
+    async def _fake_get(url, **kwargs):
+        resp = MagicMock()
+        if "crt.sh" in url:
+            resp.status_code = 503
+            resp.json.return_value = []
+        elif "certspotter" in url:
+            resp.status_code = 200
+            resp.json.return_value = [{"dns_names": ["admin.acme.ng", "*.acme.ng"]}]
+        else:
+            resp.status_code = 500
+            resp.text = "error"
+        return resp
+
+    mock_client = AsyncMock()
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.get.side_effect = _fake_get
+
+    collector = DomainOSINTCollector()
+    with patch("oranfe.modules.domain_osint.httpx.AsyncClient", return_value=mock_client):
+        res = asyncio.run(collector.crtsh_subdomains("acme.ng"))
+
+    assert res["status"] == "ok"
+    assert res["provider"] == "certspotter_ct"
+    assert "admin.acme.ng" in res["subdomains"]
+    assert "admin.acme.ng" in res["sensitive_subdomains"]
+    assert collect_source_health({"certificate_transparency": res})["unavailable"] == []
