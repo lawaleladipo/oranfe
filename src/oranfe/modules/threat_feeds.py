@@ -283,6 +283,43 @@ class ThreatFeedsEngine:
         return out
 
     @staticmethod
+    def _format_hr_password_stats(raw_pw: Any) -> str:
+        """Format Hudson Rock employeePasswords/userPasswords into a concise readable summary."""
+        if not isinstance(raw_pw, dict) or not raw_pw:
+            return ""
+        total = raw_pw.get("totalPass") or raw_pw.get("total") or 0
+        try:
+            total_int = int(total or 0)
+        except (TypeError, ValueError):
+            total_int = 0
+        parts: List[str] = []
+        if total_int > 0:
+            parts.append(f"{total_int} total")
+        for key, label in (
+            ("too_weak", "too weak"),
+            ("weak", "weak"),
+            ("medium", "medium"),
+            ("strong", "strong"),
+        ):
+            bucket = raw_pw.get(key)
+            if isinstance(bucket, dict):
+                qty = int(bucket.get("qty") or bucket.get("count") or 0)
+                perc = bucket.get("perc")
+                if qty > 0:
+                    parts.append(f"{label}: {qty} ({perc}%)" if perc is not None else f"{label}: {qty}")
+            elif isinstance(bucket, (int, float)) and bucket > 0:
+                parts.append(f"{label}: {int(bucket)}")
+        return " · ".join(parts)
+
+    @staticmethod
+    def _clean_hr_date(val: Any) -> str:
+        """Normalize ISO date strings and drop Unix-epoch zero placeholders (1970-01-01)."""
+        text = str(val or "").strip()
+        if not text or text.startswith("1970-01-01"):
+            return ""
+        return text[:10] if len(text) >= 10 and text[4] == "-" and text[7] == "-" else text
+
+    @staticmethod
     def normalize_apk_identifier(raw_input: str) -> str:
         """Extract Android APK package ID from either a Google Play URL or bare package name."""
         text = (raw_input or "").strip()
@@ -357,8 +394,22 @@ class ThreatFeedsEngine:
                         or []
                     )
                     applications = self._extract_hr_urls(raw.get("applications") or [], limit=15)
-                    emp_pw_stats = raw.get("employee_passwords") or stats.get("employees_passwords") or {}
-                    user_pw_stats = raw.get("user_passwords") or stats.get("users_passwords") or {}
+                    emp_pw_raw = (
+                        raw.get("employeePasswords")
+                        or raw.get("employee_passwords")
+                        or stats.get("employees_passwords")
+                        or {}
+                    )
+                    user_pw_raw = (
+                        raw.get("userPasswords")
+                        or raw.get("user_passwords")
+                        or stats.get("users_passwords")
+                        or {}
+                    )
+                    emp_pw_summary = self._format_hr_password_stats(emp_pw_raw)
+                    user_pw_summary = self._format_hr_password_stats(user_pw_raw)
+                    last_emp = self._clean_hr_date(raw.get("last_employee_compromised"))
+                    last_usr = self._clean_hr_date(raw.get("last_user_compromised"))
                     compromised = bool(stealers or employees > 0 or users > 0 or third_parties > 0)
                     safe_stealers = []
                     affected_machines: List[str] = []
@@ -402,16 +453,17 @@ class ThreatFeedsEngine:
                     attribution_note = ""
                     if compromised and not safe_stealers and kind == "domain":
                         tp_prefix = (
-                            f"Third-party staff ({third_parties}) refers to employees of external vendors/partners "
+                            f"Third-party staff ({third_parties}) = employees of external vendors/partners "
                             f"whose infected machines had saved logins for '{clean}'. "
                             if third_parties > 0
                             else ""
                         )
                         attribution_note = (
-                            f"{tp_prefix}Hudson Rock's free domain API publishes aggregate infection counts, stealer "
-                            "families, compromised URLs, and third-party vendor domains without releasing individual "
-                            "staff email addresses or plaintext passwords. Check specific staff emails in Tool 03 "
-                            "(Staff email audit) or configure DeHashed / Intelligence X to enumerate masked staff accounts."
+                            f"{tp_prefix}Hudson Rock's free domain API only returns aggregate counts, stealer "
+                            "families, compromised portals, and third-party websites — individual victim email "
+                            "addresses are withheld on the free tier. Oranfe also runs ProxyNova COMB and passive "
+                            "public email checks below; to verify your full staff roster, run Tool 03 (Staff email "
+                            "audit) or configure DEHASHED_EMAIL/API_KEY, INTELX_API_KEY, or LEAKCHECK_API_KEY."
                         )
 
                     return {
@@ -426,16 +478,16 @@ class ThreatFeedsEngine:
                         "total_corporate_services": total_corp_svcs,
                         "total_user_services": total_user_svcs,
                         "stealer_families": stealer_families,
-                        "employee_password_strength": emp_pw_stats if isinstance(emp_pw_stats, dict) else {},
-                        "user_password_strength": user_pw_stats if isinstance(user_pw_stats, dict) else {},
+                        "employee_password_strength": emp_pw_summary or (emp_pw_raw if isinstance(emp_pw_raw, dict) else ""),
+                        "user_password_strength": user_pw_summary or (user_pw_raw if isinstance(user_pw_raw, dict) else ""),
                         "applications": applications,
                         "urls": all_urls,
                         "employees_urls": emp_urls,
                         "clients_urls": cli_urls,
                         "affected_machines": affected_machines,
                         "attribution_note": attribution_note,
-                        "last_employee_compromised": raw.get("last_employee_compromised") or "",
-                        "last_user_compromised": raw.get("last_user_compromised") or "",
+                        "last_employee_compromised": last_emp,
+                        "last_user_compromised": last_usr,
                         "stealers": safe_stealers,
                         "message": raw.get("message", ""),
                         "source_url": "https://www.hudsonrock.com/cavaliergpt",
@@ -694,9 +746,13 @@ class ThreatFeedsEngine:
                             "employees_compromised": dom_res.get("employees_compromised", 0),
                             "users_compromised": dom_res.get("users_compromised", 0),
                             "third_party_employees": dom_res.get("third_party_employees", 0),
+                            "last_employee_compromised": dom_res.get("last_employee_compromised") or "",
+                            "last_user_compromised": dom_res.get("last_user_compromised") or "",
                             "third_party_domains": dom_res.get("third_party_domains") or [],
                             "affected_machines": dom_res.get("affected_machines") or [],
                             "stealer_families": self._format_stealer_families(dom_res.get("stealer_families"))[:8],
+                            "employee_password_strength": dom_res.get("employee_password_strength") or "",
+                            "user_password_strength": dom_res.get("user_password_strength") or "",
                             "urls": merged_dom_urls[:12],
                             "employees_urls": (urls_res.get("employees_urls") or dom_res.get("employees_urls") or [])[:8],
                             "clients_urls": (urls_res.get("clients_urls") or dom_res.get("clients_urls") or [])[:8],

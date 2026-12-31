@@ -295,15 +295,27 @@ class OSINTOrchestrator:
         include_brand = bool(options.get("include_brand_radar", True))
         dom_task = self.domain_osint.full_domain_osint(clean)
         feeds_task = self.threat_feeds.enrich_indicator(clean, kind="domain", redact=redact)
-        staff_leak_task = self.leak_engine.check_domain_staff_exposure(clean, redact=redact)
         kobo_task = self.koboguard_rep.lookup(clean, kind="link")
         brand_task = (
             self.brand_radar.scan_brand(clean, max_candidates=int(options.get("max_lookalikes", 25)))
             if include_brand
             else asyncio.sleep(0, result=None)
         )
-        dom_res, feeds_res, staff_leak_res, kobo_res, brand_res = await asyncio.gather(
-            dom_task, feeds_task, staff_leak_task, kobo_task, brand_task
+        dom_res, feeds_res, kobo_res, brand_res = await asyncio.gather(
+            dom_task, feeds_task, kobo_task, brand_task
+        )
+        # Extract any public @<domain> addresses published in DNS TXT/DMARC records to seed staff verification
+        dns_recs = (dom_res.get("dns") or {}).get("records") or {}
+        seed_blobs: List[str] = []
+        for field in ("DMARC", "TXT"):
+            vals = dns_recs.get(field) or []
+            if isinstance(vals, list):
+                seed_blobs.extend(str(v) for v in vals)
+        staff_leak_res = await self.leak_engine.check_domain_staff_exposure(
+            clean,
+            redact=redact,
+            seed_emails=seed_blobs,
+            hudson_rock_email_fn=self.threat_feeds.query_hudson_rock,
         )
         self._emit(job_id, "collector_completed", {"collector": "domain_osint"})
         self._emit(job_id, "collector_completed", {"collector": "threat_feeds_domain"})

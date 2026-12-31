@@ -512,18 +512,30 @@
     add("Industry", ev.industry);
     add("Leaked in", ev.breaches || ev.databases);
     add("Affected staff emails", ev.sample_staff_emails, true);
+    add("Public emails checked", ev.public_emails_checked, true);
     if (ev.password_records_count) {
       add("Password records", `${Number(ev.password_records_count).toLocaleString()} credential record(s) (redacted)`, true);
     }
     if (ev.total_records) {
       add("Total records", Number(ev.total_records).toLocaleString());
     }
-    if (ev.employee_password_strength && typeof ev.employee_password_strength === "object" && Object.keys(ev.employee_password_strength).length) {
+    if (typeof ev.employee_password_strength === "string" && ev.employee_password_strength) {
+      add("Employee password stats", ev.employee_password_strength, true);
+    } else if (ev.employee_password_strength && typeof ev.employee_password_strength === "object" && Object.keys(ev.employee_password_strength).length) {
       const summaryPairs = Object.entries(ev.employee_password_strength)
         .filter(([, v]) => v !== null && v !== undefined && v !== "")
         .slice(0, 5)
         .map(([k, v]) => `${k}: ${formatEvidenceValue(v)}`);
       if (summaryPairs.length) add("Employee password stats", summaryPairs.join(" · "), true);
+    }
+    if (typeof ev.user_password_strength === "string" && ev.user_password_strength) {
+      add("User password stats", ev.user_password_strength, true);
+    } else if (ev.user_password_strength && typeof ev.user_password_strength === "object" && Object.keys(ev.user_password_strength).length) {
+      const summaryPairs = Object.entries(ev.user_password_strength)
+        .filter(([, v]) => v !== null && v !== undefined && v !== "")
+        .slice(0, 5)
+        .map(([k, v]) => `${k}: ${formatEvidenceValue(v)}`);
+      if (summaryPairs.length) add("User password stats", summaryPairs.join(" · "), true);
     }
     add("Emergency recovery", ev.recovery_code);
     add("Matched codes", ev.matched_codes, true);
@@ -565,14 +577,16 @@
     add("Compromised employees", ev.employees_compromised);
     add("Compromised users", ev.users_compromised);
     add("Third-party staff", ev.third_party_employees);
-    add("Third-party domains", ev.third_party_domains, true);
-    add("Affected machines", ev.affected_machines, true);
+    add("Last employee hit", ev.last_employee_compromised, true);
+    add("Last user hit", ev.last_user_compromised, true);
     add("Stealer families", ev.stealer_families, true);
+    add("Compromised websites", ev.urls, true);
+    add("Employee portals", ev.employees_urls, true);
+    add("User / client portals", ev.clients_urls, true);
+    add("Third-party websites", ev.third_party_domains, true);
+    add("Affected machines", ev.affected_machines, true);
     add("Matched companies", ev.companies, true);
-    add("Compromised URLs", ev.urls);
-    add("Employee URLs", ev.employees_urls);
-    add("Client URLs", ev.clients_urls);
-    add("Attribution note", ev.attribution_note);
+    add("Email attribution", ev.attribution_note);
     add("Open ports", ev.ports, true);
     add("CVEs", ev.vulns || ev.cves, true);
     add("Lookalikes", ev.lookalikes);

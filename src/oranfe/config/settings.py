@@ -283,6 +283,7 @@ class Config:
             # Free zero-key feeds (ready out of the box)
             "pwned_passwords_k_anonymity": True,
             "xposedornot_free": True,
+            "proxynova_comb_free": True,
             "hudson_rock_infostealer_free": True,
             "cisa_kev_catalog_free": True,
             "shodan_internetdb_free": True,

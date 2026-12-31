@@ -1102,6 +1102,7 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
         free_feeds = [
             "pwned_passwords_k_anonymity",
             "xposedornot_free",
+            "proxynova_comb_free",
             "hudson_rock_infostealer_free",
             "cisa_kev_catalog_free",
             "shodan_internetdb_free",

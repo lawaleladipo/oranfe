@@ -489,9 +489,18 @@ def test_hudson_rock_normalizes_stealer_families_urls_and_third_party_staff():
 
     raw_payload = {
         "employees": 0,
-        "users": 0,
+        "users": 3,
         "third_parties": 2,
         "stealers": [],
+        "last_employee_compromised": "1970-01-01T00:00:00.000Z",
+        "last_user_compromised": "2025-06-04T13:38:10.000Z",
+        "userPasswords": {
+            "totalPass": 3,
+            "too_weak": {"qty": 0, "perc": 0},
+            "weak": {"qty": 0, "perc": 0},
+            "medium": {"qty": 0, "perc": 0},
+            "strong": {"qty": 3, "perc": 100},
+        },
         "stealerFamilies": {"RedLine": 1, "Lumma": 1, "total": 2},
         "thirdPartyDomains": [{"domain": "vendor-portal.ng", "occurrence": 2}],
         "data": {
@@ -515,6 +524,9 @@ def test_hudson_rock_normalizes_stealer_families_urls_and_third_party_staff():
     assert res["third_party_employees"] == 2
     assert res["stealer_families"] == ["RedLine (1)", "Lumma (1)"]
     assert res["third_party_domains"] == ["vendor-portal.ng (2)"]
+    assert res["last_employee_compromised"] == ""
+    assert res["last_user_compromised"] == "2025-06-04"
+    assert res["user_password_strength"] == "3 total · strong: 3 (100%)"
     assert "https://sso.acme.ng/login (3 hit(s))" in res["urls"]
     assert "Third-party staff (2)" in res["attribution_note"]
 
@@ -556,3 +568,71 @@ def test_hudson_rock_normalizes_stealer_families_urls_and_third_party_staff():
     assert "RedLine (2), Lumma (1)" in proc.stdout
     assert "https://sso.acme.ng (3), partner.ng (1)" in proc.stdout
     assert "[object Object]" not in proc.stdout
+
+
+def test_proxynova_comb_and_passive_public_email_discovery_list_emails_without_passwords():
+    from unittest.mock import MagicMock
+
+    storage = Storage(db_path=":memory:")
+    engine = LeakIntelligenceEngine(storage=storage)
+
+    comb_resp = MagicMock()
+    comb_resp.status_code = 200
+    comb_resp.json.return_value = {
+        "count": 2,
+        "lines": [
+            "ops@cybercorp.ng:DoNotEverLeakThisPass!",
+            "cto@cybercorp.ng:AnotherSecret999",
+            "stray@otherdomain.com:IgnoreMe123",
+        ],
+    }
+    mock_client = AsyncMock()
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.get.return_value = comb_resp
+
+    async def _fake_hr_email(addr: str, kind: str = "email"):
+        if addr == "security@cybercorp.ng":
+            return {
+                "compromised": True,
+                "stealer_records": 1,
+                "affected_machines": ["LAPTOP-SEC · Windows 11 · 2025-05-01"],
+                "urls": ["https://sso.cybercorp.ng/login"],
+            }
+        return {"compromised": False, "stealer_records": 0}
+
+    with (
+        patch("oranfe.modules.leak_intelligence.httpx.AsyncClient", return_value=mock_client),
+        patch.object(engine, "_query_xposedornot_domain", new=AsyncMock(return_value={"status": "clean", "breaches": []})),
+        patch.object(engine, "_query_intelx", new=AsyncMock(return_value={"status": "not_configured", "records": []})),
+        patch.object(
+            engine,
+            "_discover_public_domain_emails",
+            new=AsyncMock(return_value=["info@cybercorp.ng", "security@cybercorp.ng"]),
+        ),
+        patch.object(
+            engine,
+            "_query_xposedornot",
+            new=AsyncMock(return_value={"status": "clean", "breaches": []}),
+        ),
+    ):
+        res = asyncio.run(
+            engine.check_domain_staff_exposure(
+                "cybercorp.ng",
+                redact=True,
+                hudson_rock_email_fn=_fake_hr_email,
+            )
+        )
+
+    blob = str(res)
+    assert "DoNotEverLeakThisPass!" not in blob
+    assert "AnotherSecret999" not in blob
+    assert "otherdomain.com" not in blob
+    assert res["comb_staff_leak_hits"] == 2
+    assert res["public_emails_compromised"] == 1
+    comb_finding = next(f for f in res["findings"] if f["collector"] == "proxynova_comb")
+    assert comb_finding["evidence"]["sample_staff_emails"] == ["op***@cybercorp.ng", "ct***@cybercorp.ng"]
+    assert comb_finding["evidence"]["password_records_count"] == 2
+    pub_finding = next(f for f in res["findings"] if f["collector"] == "public_staff_email_audit")
+    assert pub_finding["severity"] == "critical"
+    assert pub_finding["evidence"]["sample_staff_emails"] == ["se***@cybercorp.ng"]
+    assert "https://sso.cybercorp.ng/login" in pub_finding["evidence"]["urls"]

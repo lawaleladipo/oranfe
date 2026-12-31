@@ -12,12 +12,14 @@ import httpx
 
 from ..config.settings import config
 from ..core.resilience import CircuitBreakerRegistry, SingleFlightCache, async_retry
+from ..core.security import safe_httpx_get
 from ..core.storage import Storage
 from ..utils.logger import setup_logger
 from .breach_checker import BreachChecker
 from .identity_osint import analyze_phone_offline
 from .koboguard_bridge import KoboGuardReputationClient
 from .pii_secret_scanner import mask_sensitive
+from .threat_feeds import is_reserved_test_domain
 
 logger = setup_logger(__name__)
 
@@ -339,11 +341,12 @@ class LeakIntelligenceEngine:
         domain = clean_email.split("@", 1)[1]
         display_email = mask_sensitive(clean_email, "email") if redact else clean_email
 
-        xon_res, hibp_res, intelx_res, gravatar_res = await asyncio.gather(
+        xon_res, hibp_res, intelx_res, gravatar_res, comb_res = await asyncio.gather(
             self._query_xposedornot(clean_email),
             self._query_hibp_v3(clean_email),
             self._query_intelx(clean_email),
             self._query_gravatar(clean_email),
+            self._query_proxynova_comb(clean_email, exact_email=clean_email, redact=redact),
         )
 
         local_hits = (
@@ -470,6 +473,34 @@ class LeakIntelligenceEngine:
                 }
             )
 
+        if comb_res.get("status") == "exposed":
+            breach_names.append("COMB (Compilation of Many Breaches)")
+            findings.append(
+                {
+                    "collector": "proxynova_comb",
+                    "category": "breach",
+                    "severity": "critical",
+                    "title": (
+                        f"Email Found in COMB Credential Breach Corpus "
+                        f"({comb_res.get('total_records', 1)} record(s), passwords redacted)"
+                    ),
+                    "entity_type": "email",
+                    "normalized_value": display_email,
+                    "source_url": comb_res.get("source_url"),
+                    "confidence": "verified",
+                    "evidence": {
+                        "breach_name": "COMB (Compilation of Many Breaches)",
+                        "total_records": comb_res.get("total_records", 1),
+                        "password_records_count": comb_res.get("password_records_count", 0),
+                        "password_risk": "plaintext" if comb_res.get("password_records_count") else "unknown",
+                        "password_guidance": (
+                            "Raw plaintext passwords are never displayed. Check whether your password was exposed "
+                            "privately via Tool 01 (Password check) and rotate it everywhere it was reused."
+                        ),
+                    },
+                }
+            )
+
         if local_hits:
             findings.append(
                 {
@@ -510,7 +541,12 @@ class LeakIntelligenceEngine:
             )
 
         unique_breaches = sorted(set(breach_names))
-        exposed = bool(unique_breaches or intelx_res.get("records") or local_hits)
+        exposed = bool(
+            unique_breaches
+            or intelx_res.get("records")
+            or local_hits
+            or comb_res.get("status") == "exposed"
+        )
         risk_score = min(
             100,
             len(unique_breaches) * 14
@@ -526,6 +562,7 @@ class LeakIntelligenceEngine:
             "risk_score": risk_score,
             "providers": {
                 "xposedornot": xon_res.get("status"),
+                "proxynova_comb": comb_res.get("status"),
                 "hibp_v3": hibp_res.get("status"),
                 "intelx": intelx_res.get("status"),
                 "crawled_leak_index": f"{len(local_hits)}_hits",
@@ -910,19 +947,178 @@ class LeakIntelligenceEngine:
             logger.warning(f"XposedOrNot domain lookup degraded: {exc}")
             return {"provider": "xposedornot_domain", "status": "unavailable", "breaches": []}
 
+    async def _query_proxynova_comb(
+        self,
+        query: str,
+        *,
+        domain: Optional[str] = None,
+        exact_email: Optional[str] = None,
+        redact: bool = True,
+        limit: int = 50,
+    ) -> Dict[str, Any]:
+        """Free zero-key ProxyNova COMB (3.2B breach corpus) lookup. Strictly redacts passwords (never returns plaintext)."""
+        clean_q = (query or "").strip().lower()
+        target_dom = (domain or "").strip().lower().rstrip(".")
+        target_em = (exact_email or "").strip().lower()
+        if not clean_q or (target_dom and is_reserved_test_domain(target_dom)):
+            return {
+                "provider": "proxynova_comb",
+                "status": "skipped",
+                "total_records": 0,
+                "emails": [],
+                "password_records_count": 0,
+            }
+        cache_key = f"proxynova_comb:{clean_q}:{int(redact)}"
+
+        async def _load() -> Dict[str, Any]:
+            cb = self.circuits.get("proxynova_comb")
+
+            async def _req() -> Dict[str, Any]:
+                async with httpx.AsyncClient(timeout=min(self.timeout, 8.0)) as client:
+                    resp = await client.get(
+                        "https://api.proxynova.com/comb",
+                        params={"query": clean_q, "start": 0, "limit": limit},
+                        headers={"User-Agent": "Oranfe/1.2"},
+                    )
+                    if resp.status_code >= 500 or resp.status_code == 429:
+                        resp.raise_for_status()
+                    if resp.status_code != 200:
+                        return {
+                            "provider": "proxynova_comb",
+                            "status": "degraded",
+                            "total_records": 0,
+                            "emails": [],
+                            "password_records_count": 0,
+                        }
+                    raw = resp.json() or {}
+                    lines = raw.get("lines") or []
+                    matched_emails: List[str] = []
+                    seen = set()
+                    pw_count = 0
+                    matched_lines = 0
+                    for line in lines:
+                        if not isinstance(line, str) or ":" not in line:
+                            continue
+                        left, right = line.split(":", 1)
+                        addr = left.strip().lower()
+                        pw_val = right.strip()
+                        if not EMAIL_VALID_RE.match(addr):
+                            continue
+                        if target_em and addr != target_em:
+                            continue
+                        if target_dom and not addr.endswith(f"@{target_dom}"):
+                            continue
+                        matched_lines += 1
+                        if pw_val:
+                            pw_count += 1
+                        shown = mask_sensitive(addr, "email") if redact else addr
+                        if shown not in seen:
+                            seen.add(shown)
+                            matched_emails.append(shown)
+                    reported_total = int(raw.get("count", 0) or 0)
+                    total_hits = reported_total if (matched_lines > 0 and reported_total >= matched_lines) else matched_lines
+                    return {
+                        "provider": "proxynova_comb",
+                        "status": "exposed" if matched_emails else "clean",
+                        "total_records": total_hits,
+                        "emails": matched_emails[:30],
+                        "password_records_count": pw_count,
+                        "source_url": "https://www.proxynova.com/tools/comb",
+                    }
+
+            return await cb.call(_req)
+
+        try:
+            data, hit = await self.cache.get_or_load(cache_key, _load, ttl=900)
+            out = dict(data)
+            out["cache_hit"] = hit
+            return out
+        except Exception as exc:
+            logger.warning(f"ProxyNova COMB lookup degraded: {exc}")
+            return {
+                "provider": "proxynova_comb",
+                "status": "unavailable",
+                "total_records": 0,
+                "emails": [],
+                "password_records_count": 0,
+            }
+
+    async def _discover_public_domain_emails(
+        self, domain: str, *, seed_emails: Optional[List[str]] = None, limit: int = 8
+    ) -> List[str]:
+        """Passively harvest publicly published @<domain> addresses from target website, PGP keyserver, and DNS/RDAP seeds."""
+        clean = (domain or "").strip().lower().rstrip(".")
+        if not clean or is_reserved_test_domain(clean):
+            return []
+
+        email_re = re.compile(r"\b([a-zA-Z][a-zA-Z0-9._+-]{1,40}@" + re.escape(clean) + r")\b", re.I)
+        ignore_prefixes = {"noreply", "no-reply", "donotreply", "do-not-reply", "mailer-daemon", "postmaster"}
+        found: set[str] = set()
+
+        def _ingest(text: str) -> None:
+            for match in email_re.findall(text or ""):
+                addr = match.strip().lower()
+                local = addr.split("@", 1)[0]
+                if local in ignore_prefixes or any(local.endswith(ext) for ext in (".png", ".jpg", ".svg", ".webp", ".css", ".js")):
+                    continue
+                if EMAIL_VALID_RE.match(addr):
+                    found.add(addr)
+
+        for seed in (seed_emails or []):
+            _ingest(str(seed))
+
+        async def _fetch_page(path: str) -> None:
+            try:
+                resp = await safe_httpx_get(
+                    f"https://{clean}{path}",
+                    headers={"User-Agent": "Oranfe/1.2"},
+                    timeout=3.5,
+                    max_redirects=2,
+                )
+                if resp.status_code == 200 and len(resp.text) <= 600_000:
+                    _ingest(resp.text)
+            except Exception:
+                return
+
+        async def _fetch_pgp() -> None:
+            try:
+                async with httpx.AsyncClient(timeout=3.5) as client:
+                    resp = await client.get(
+                        "https://keyserver.ubuntu.com/pks/lookup",
+                        params={"op": "index", "options": "mr", "search": f"@{clean}"},
+                        headers={"User-Agent": "Oranfe/1.2"},
+                    )
+                    if resp.status_code == 200:
+                        _ingest(resp.text)
+            except Exception:
+                return
+
+        paths = ["/", "/contact", "/contact-us", "/about-us", "/.well-known/security.txt"]
+        await asyncio.gather(*[_fetch_page(p) for p in paths], _fetch_pgp(), return_exceptions=True)
+        return sorted(found)[:limit]
+
     async def check_domain_staff_exposure(
-        self, domain: str, *, redact: bool = True
+        self,
+        domain: str,
+        *,
+        redact: bool = True,
+        seed_emails: Optional[List[str]] = None,
+        hudson_rock_email_fn: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """
         Domain-level staff email & password exposure correlation (strictly redacted — never raw passwords):
         1. XposedOrNot domain breach records (exposed data classes & password risk).
-        2. Local crawled dark-web / paste index search for `@<domain>` staff emails & combo leaks.
-        3. Optional Intelligence X domain paste/dark-web lookup (`INTELX_API_KEY`).
+        2. ProxyNova COMB 3.2B breach corpus search for `@<domain>` leaked emails & credential counts.
+        3. Passive public `@<domain>` email discovery (website + PGP + DNS/RDAP) verified against Hudson Rock & XposedOrNot.
+        4. Local crawled dark-web / paste index search for `@<domain>` staff emails & combo leaks.
+        5. Optional Intelligence X domain paste/dark-web lookup (`INTELX_API_KEY`).
         """
         clean = (domain or "").strip().lower().rstrip(".")
-        xon_dom, intelx_res = await asyncio.gather(
+        xon_dom, intelx_res, comb_res, discovered_emails = await asyncio.gather(
             self._query_xposedornot_domain(clean),
             self._query_intelx(clean),
+            self._query_proxynova_comb(f"@{clean}", domain=clean, redact=redact),
+            self._discover_public_domain_emails(clean, seed_emails=seed_emails, limit=8),
         )
 
         # Search local crawled dark-web / paste leaks for `@<domain>` staff emails & credential combos
@@ -932,6 +1128,124 @@ class LeakIntelligenceEngine:
             else []
         )
         findings: List[Dict[str, Any]] = []
+
+        if comb_res.get("status") == "exposed":
+            comb_emails = comb_res.get("emails") or []
+            pw_cnt = int(comb_res.get("password_records_count", 0) or 0)
+            total_comb = int(comb_res.get("total_records", len(comb_emails)) or len(comb_emails))
+            findings.append(
+                {
+                    "collector": "proxynova_comb",
+                    "category": "breach",
+                    "severity": "critical",
+                    "title": (
+                        f"COMB Breach Corpus Exposed {total_comb} Leaked '@{clean}' Email Record(s)"
+                        + (f" ({pw_cnt} with password material, redacted)" if pw_cnt else "")
+                    ),
+                    "entity_type": "domain",
+                    "normalized_value": clean,
+                    "source_url": comb_res.get("source_url"),
+                    "confidence": "verified",
+                    "evidence": {
+                        "breach_name": "COMB (Compilation of Many Breaches)",
+                        "sample_staff_emails": comb_emails[:25],
+                        "total_records": total_comb,
+                        "password_records_count": pw_cnt,
+                        "password_risk": "plaintext" if pw_cnt else "unknown",
+                        "password_guidance": (
+                            "Raw plaintext passwords are never displayed. Force IdP password resets for listed "
+                            "accounts and let staff verify passwords privately via Tool 01 (Password check)."
+                        ),
+                    },
+                }
+            )
+
+        # Verify passively discovered public @<domain> emails against Hudson Rock + XposedOrNot
+        verified_compromised: List[Dict[str, Any]] = []
+        if discovered_emails:
+            async def _verify_public_email(idx: int, addr: str) -> Optional[Dict[str, Any]]:
+                hr_hit: Dict[str, Any] = {}
+                xon_hit: Dict[str, Any] = {}
+                if hudson_rock_email_fn is not None:
+                    try:
+                        hr_hit = await hudson_rock_email_fn(addr, "email")
+                    except Exception:
+                        hr_hit = {}
+                # Cap XposedOrNot burst to first 3 discovered emails to avoid Cloudflare 429 rate limits
+                if idx < 3:
+                    try:
+                        xon_hit = await self._query_xposedornot(addr)
+                    except Exception:
+                        xon_hit = {}
+                breaches = list(xon_hit.get("breaches") or [])
+                if hr_hit.get("compromised") or breaches:
+                    return {
+                        "email": mask_sensitive(addr, "email") if redact else addr,
+                        "breaches": breaches[:10],
+                        "stealer_records": int(hr_hit.get("stealer_records", 0) or 0),
+                        "affected_machines": list(hr_hit.get("affected_machines") or [])[:5],
+                        "urls": list(hr_hit.get("urls") or [])[:8],
+                    }
+                return None
+
+            checked_rows = await asyncio.gather(
+                *[_verify_public_email(i, em) for i, em in enumerate(discovered_emails)],
+                return_exceptions=True,
+            )
+            verified_compromised = [r for r in checked_rows if isinstance(r, dict)]
+
+            if verified_compromised:
+                comp_emails = [r["email"] for r in verified_compromised]
+                comp_breaches = sorted({b for r in verified_compromised for b in r.get("breaches", [])})
+                comp_urls = []
+                for r in verified_compromised:
+                    for u in r.get("urls", []):
+                        if u not in comp_urls:
+                            comp_urls.append(u)
+                comp_machines = [m for r in verified_compromised for m in r.get("affected_machines", [])][:8]
+                findings.append(
+                    {
+                        "collector": "public_staff_email_audit",
+                        "category": "breach",
+                        "severity": "critical",
+                        "title": (
+                            f"{len(verified_compromised)} of {len(discovered_emails)} Publicly Discovered "
+                            f"'@{clean}' Email(s) Confirmed Compromised"
+                        ),
+                        "entity_type": "domain",
+                        "normalized_value": clean,
+                        "confidence": "verified",
+                        "evidence": {
+                            "sample_staff_emails": comp_emails,
+                            "breaches": comp_breaches[:15],
+                            "urls": comp_urls[:12],
+                            "affected_machines": comp_machines,
+                            "public_emails_checked": discovered_emails,
+                        },
+                    }
+                )
+            else:
+                findings.append(
+                    {
+                        "collector": "public_staff_email_audit",
+                        "category": "identity_intel",
+                        "severity": "info",
+                        "title": (
+                            f"Checked {len(discovered_emails)} Publicly Published '@{clean}' Email(s) — "
+                            "0 Compromised in Free Feeds"
+                        ),
+                        "entity_type": "domain",
+                        "normalized_value": clean,
+                        "confidence": "verified",
+                        "evidence": {
+                            "public_emails_checked": discovered_emails,
+                            "details": (
+                                "These publicly listed addresses were automatically checked against Hudson Rock and "
+                                "XposedOrNot. To audit non-public staff emails, run Tool 03 (Staff email audit)."
+                            ),
+                        },
+                    }
+                )
 
         for b in xon_dom.get("breaches") or []:
             exp_data = b.get("exposed_data") or []
@@ -1028,11 +1342,15 @@ class LeakIntelligenceEngine:
 
         return {
             "domain": clean,
-            "exposed": bool(findings),
+            "exposed": any(f.get("severity") != "info" for f in findings),
             "domain_breach_count": len(xon_dom.get("breaches") or []),
+            "comb_staff_leak_hits": int(comb_res.get("total_records", 0) or 0),
+            "public_emails_discovered": discovered_emails,
+            "public_emails_compromised": len(verified_compromised),
             "local_staff_leak_hits": len(local_staff_hits),
             "providers": {
                 "xposedornot_domain": xon_dom.get("status"),
+                "proxynova_comb": comb_res.get("status"),
                 "intelx": intelx_res.get("status"),
                 "crawled_leak_index": f"{len(local_staff_hits)}_hits",
             },

@@ -34,6 +34,7 @@ SOURCE_LABELS = {
     "dehashed": "DeHashed",
     "xposedornot": "XposedOrNot",
     "xposedornot_domain": "XposedOrNot (domain)",
+    "proxynova_comb": "ProxyNova COMB",
 }
 
 _MAX_DEPTH = 5
