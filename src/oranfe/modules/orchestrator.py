@@ -28,6 +28,7 @@ from .koboguard_bridge import (
 )
 from .leak_intelligence import LeakIntelligenceEngine, validate_email
 from .pii_secret_scanner import scan_text_for_exposure
+from .source_health import collect_source_health, incomplete_message
 from .threat_feeds import ThreatFeedsEngine, ransomware_finding_attrs
 
 logger = setup_logger(__name__)
@@ -155,6 +156,14 @@ class OSINTOrchestrator:
             severity = ai_analysis["severity"]
             if not stored_findings:
                 risk_score, severity = compute_deterministic_risk(stored_findings)
+
+            # A source that could not be reached adds no findings, which looks like a clean result.
+            # Record it so the report can say the result is incomplete.
+            health = collect_source_health(summary)
+            summary["source_health"] = health
+            if health["unavailable"]:
+                ai_analysis["source_health"] = health
+                ai_analysis.setdefault("uncertainties", []).insert(0, incomplete_message(health))
 
             summary["findings_count"] = len(stored_findings)
             summary["severity_breakdown"] = {

@@ -11,6 +11,7 @@
   let scanTurnstileToken = "";
   let tfWidgetId = undefined;
   let tfTurnstileToken = "";
+  let reportIncomplete = false; // true when some data sources could not be reached for the current report
 
   function renderTurnstileSurfaces() {
     if (!turnstileEnabled || !turnstileSiteKey || !window.turnstile) return;
@@ -310,8 +311,9 @@
     const isClear = !hasExposure && numScore === 0;
     countUp(document.getElementById("score-value"), numScore);
     if (label) {
-      label.textContent = isClear ? "clear" : s;
-      label.className = `score-label sev-${isClear ? "ok" : s}`;
+      // "clear" would be a false reassurance when some sources could not be checked.
+      label.textContent = isClear ? (reportIncomplete ? "not verified" : "clear") : (reportIncomplete ? `${s} · partial` : s);
+      label.className = `score-label sev-${isClear ? (reportIncomplete ? "medium" : "ok") : s}`;
     }
     if (!bar) return;
     const counts = {};
@@ -695,6 +697,20 @@
     const meta = document.getElementById("scan-meta");
     if (title) title.textContent = job.target || job.id;
     if (meta) meta.textContent = `${TYPE_LABEL[job.scan_type] || job.scan_type} · ${job.status}`;
+    // Sources that could not be reached add no findings, which looks like a clean result. Say so.
+    const health = (job.summary && job.summary.source_health) || (job.ai_analysis && job.ai_analysis.source_health) || null;
+    const unavailable = health && Array.isArray(health.unavailable) ? health.unavailable : [];
+    reportIncomplete = unavailable.length > 0;
+    const warn = document.getElementById("scan-warning");
+    if (warn) {
+      if (reportIncomplete) {
+        const shown = unavailable.slice(0, 6).join(", ") + (unavailable.length > 6 ? ` and ${unavailable.length - 6} more` : "");
+        warn.textContent = `Incomplete result: ${unavailable.length} of ${health.total || unavailable.length} data sources could not be reached from this server (${shown}). "No findings" here does not mean you are clear. Try again, or check the network, proxy or firewall settings of the machine running Oranfe.`;
+      } else {
+        warn.textContent = "";
+      }
+      warn.classList.toggle("hidden", !reportIncomplete);
+    }
     // A phone-only search inspects the number itself; it is not looked up in breach data.
     const note = document.getElementById("scan-note");
     if (note) {
