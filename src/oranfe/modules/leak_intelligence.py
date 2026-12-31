@@ -18,6 +18,7 @@ from ..utils.logger import setup_logger
 from .breach_checker import BreachChecker
 from .identity_osint import analyze_phone_offline
 from .koboguard_bridge import KoboGuardReputationClient
+from .people_osint import PeopleAndStaffOSINT
 from .pii_secret_scanner import mask_sensitive
 from .threat_feeds import is_reserved_test_domain
 
@@ -113,6 +114,64 @@ class LeakIntelligenceEngine:
         self.twilio_sid = config.get("feeds.twilio_account_sid", "")
         self.twilio_token = config.get("feeds.twilio_auth_token", "")
         self.koboguard_rep = KoboGuardReputationClient(cache=self.cache, circuits=self.circuits)
+        self.people_osint = PeopleAndStaffOSINT(cache=self.cache, circuits=self.circuits)
+
+    async def _query_leakcheck_public(self, email: str) -> Dict[str, Any]:
+        """Free zero-key LeakCheck Public API (returns breach source names + exposed field types, zero plaintext passwords)."""
+        clean_em = (email or "").strip().lower()
+        if not clean_em or "@" not in clean_em:
+            return {"provider": "leakcheck_public", "status": "skipped", "sources": [], "fields": []}
+        dom = clean_em.split("@", 1)[1]
+        if is_reserved_test_domain(dom):
+            return {"provider": "leakcheck_public", "status": "skipped", "sources": [], "fields": []}
+        cache_key = f"leakcheck_pub:{clean_em}"
+
+        async def _load() -> Dict[str, Any]:
+            cb = self.circuits.get("leakcheck_public")
+
+            async def _req() -> Dict[str, Any]:
+                async with httpx.AsyncClient(timeout=min(self.timeout, 7.0)) as client:
+                    resp = await client.get(
+                        "https://leakcheck.io/api/public",
+                        params={"check": clean_em},
+                        headers={"User-Agent": "Oranfe/1.2", "Accept": "application/json"},
+                    )
+                    if resp.status_code == 429:
+                        return {"provider": "leakcheck_public", "status": "skipped", "sources": [], "fields": []}
+                    if resp.status_code >= 500:
+                        resp.raise_for_status()
+                    if resp.status_code != 200:
+                        return {"provider": "leakcheck_public", "status": "degraded", "sources": [], "fields": []}
+                    raw = resp.json() or {}
+                    if not raw.get("success") or not int(raw.get("found", 0) or 0):
+                        return {"provider": "leakcheck_public", "status": "clean", "found": 0, "sources": [], "fields": []}
+                    sources = []
+                    for s in (raw.get("sources") or [])[:20]:
+                        if isinstance(s, dict) and s.get("name"):
+                            dt = str(s.get("date") or "").strip()
+                            sources.append(f"{s['name']} ({dt})" if dt else str(s["name"]))
+                        elif isinstance(s, str) and s.strip():
+                            sources.append(s.strip())
+                    fields = [str(f).strip() for f in (raw.get("fields") or [])[:15] if f]
+                    return {
+                        "provider": "leakcheck_public",
+                        "status": "exposed",
+                        "found": int(raw.get("found", len(sources)) or len(sources)),
+                        "sources": sources,
+                        "fields": fields,
+                        "source_url": "https://leakcheck.io/",
+                    }
+
+            return await cb.call(_req)
+
+        try:
+            data, hit = await self.cache.get_or_load(cache_key, _load, ttl=900)
+            out = dict(data)
+            out["cache_hit"] = hit
+            return out
+        except Exception as exc:
+            logger.warning(f"LeakCheck Public lookup degraded: {exc}")
+            return {"provider": "leakcheck_public", "status": "unavailable", "sources": [], "fields": []}
 
     async def _query_xposedornot(self, email: str) -> Dict[str, Any]:
         cache_key = f"xon:{email}"
@@ -341,12 +400,13 @@ class LeakIntelligenceEngine:
         domain = clean_email.split("@", 1)[1]
         display_email = mask_sensitive(clean_email, "email") if redact else clean_email
 
-        xon_res, hibp_res, intelx_res, gravatar_res, comb_res = await asyncio.gather(
+        xon_res, hibp_res, intelx_res, gravatar_res, comb_res, lc_pub_res = await asyncio.gather(
             self._query_xposedornot(clean_email),
             self._query_hibp_v3(clean_email),
             self._query_intelx(clean_email),
             self._query_gravatar(clean_email),
             self._query_proxynova_comb(clean_email, exact_email=clean_email, redact=redact),
+            self._query_leakcheck_public(clean_email),
         )
 
         local_hits = (
@@ -501,6 +561,34 @@ class LeakIntelligenceEngine:
                 }
             )
 
+        if lc_pub_res.get("status") == "exposed":
+            lc_sources = lc_pub_res.get("sources") or []
+            lc_fields = lc_pub_res.get("fields") or []
+            for s in lc_sources[:10]:
+                breach_names.append(s.split(" (")[0])
+            has_pw = any("password" in f.lower() for f in lc_fields)
+            findings.append(
+                {
+                    "collector": "leakcheck_public",
+                    "category": "breach",
+                    "severity": "critical" if has_pw else "high",
+                    "title": (
+                        f"LeakCheck Public Matched {lc_pub_res.get('found', len(lc_sources))} Breach Record(s)"
+                        + (f" ({', '.join(lc_fields[:4])})" if lc_fields else "")
+                    ),
+                    "entity_type": "email",
+                    "normalized_value": display_email,
+                    "source_url": lc_pub_res.get("source_url"),
+                    "confidence": "verified",
+                    "evidence": {
+                        "breaches": lc_sources[:20],
+                        "exposed_data": lc_fields[:15],
+                        "total_records": lc_pub_res.get("found", len(lc_sources)),
+                        "password_risk": "exposed" if has_pw else "unknown",
+                    },
+                }
+            )
+
         if local_hits:
             findings.append(
                 {
@@ -546,6 +634,7 @@ class LeakIntelligenceEngine:
             or intelx_res.get("records")
             or local_hits
             or comb_res.get("status") == "exposed"
+            or lc_pub_res.get("status") == "exposed"
         )
         risk_score = min(
             100,
@@ -563,6 +652,7 @@ class LeakIntelligenceEngine:
             "providers": {
                 "xposedornot": xon_res.get("status"),
                 "proxynova_comb": comb_res.get("status"),
+                "leakcheck_public": lc_pub_res.get("status"),
                 "hibp_v3": hibp_res.get("status"),
                 "intelx": intelx_res.get("status"),
                 "crawled_leak_index": f"{len(local_hits)}_hits",
@@ -1114,12 +1204,21 @@ class LeakIntelligenceEngine:
         5. Optional Intelligence X domain paste/dark-web lookup (`INTELX_API_KEY`).
         """
         clean = (domain or "").strip().lower().rstrip(".")
-        xon_dom, intelx_res, comb_res, discovered_emails = await asyncio.gather(
+        xon_dom, intelx_res, comb_res, staff_dir = await asyncio.gather(
             self._query_xposedornot_domain(clean),
             self._query_intelx(clean),
             self._query_proxynova_comb(f"@{clean}", domain=clean, redact=redact),
-            self._discover_public_domain_emails(clean, seed_emails=seed_emails, limit=8),
+            self.people_osint.discover_staff(clean, seed_blobs=seed_emails),
         )
+        discovered_emails: List[str] = list(staff_dir.get("emails") or [])[:12]
+        discovered_people: List[Dict[str, Any]] = list(staff_dir.get("people") or [])[:25]
+        candidate_email_map: Dict[str, Dict[str, Any]] = dict(staff_dir.get("candidate_email_map") or {})
+        email_pattern: str = str(staff_dir.get("email_pattern") or "")
+        discovery_sources: List[str] = list(staff_dir.get("sources_queried") or [])
+        configured_people_apis: List[str] = list(staff_dir.get("configured_people_apis") or [])
+        person_by_email: Dict[str, Dict[str, Any]] = {
+            str(p.get("email") or "").lower(): p for p in discovered_people if p.get("email")
+        }
 
         # Search local crawled dark-web / paste leaks for `@<domain>` staff emails & credential combos
         local_staff_hits = (
@@ -1160,28 +1259,49 @@ class LeakIntelligenceEngine:
                 }
             )
 
-        # Verify passively discovered public @<domain> emails against Hudson Rock + XposedOrNot
+        # Verify discovered public @<domain> emails + pattern-derived emails from named employees
+        # against Hudson Rock (search-by-email), LeakCheck Public (free), and XposedOrNot.
+        # Pattern-derived candidates are ONLY surfaced if a breach/infostealer feed confirms a real hit.
+        emails_to_verify: List[tuple[str, bool, Optional[Dict[str, Any]]]] = [
+            (em, True, person_by_email.get(em)) for em in discovered_emails[:8]
+        ]
+        for cand_em, p_info in list(candidate_email_map.items())[:6]:
+            if len(emails_to_verify) >= 12:
+                break
+            emails_to_verify.append((cand_em, False, p_info))
+
         verified_compromised: List[Dict[str, Any]] = []
-        if discovered_emails:
-            async def _verify_public_email(idx: int, addr: str) -> Optional[Dict[str, Any]]:
+        if emails_to_verify:
+            async def _verify_one(idx: int, addr: str, is_public: bool, p_info: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
                 hr_hit: Dict[str, Any] = {}
+                lc_hit: Dict[str, Any] = {}
                 xon_hit: Dict[str, Any] = {}
                 if hudson_rock_email_fn is not None:
                     try:
                         hr_hit = await hudson_rock_email_fn(addr, "email")
                     except Exception:
                         hr_hit = {}
-                # Cap XposedOrNot burst to first 3 discovered emails to avoid Cloudflare 429 rate limits
+                if idx < 4:
+                    try:
+                        lc_hit = await self._query_leakcheck_public(addr)
+                    except Exception:
+                        lc_hit = {}
                 if idx < 3:
                     try:
                         xon_hit = await self._query_xposedornot(addr)
                     except Exception:
                         xon_hit = {}
-                breaches = list(xon_hit.get("breaches") or [])
+                breaches = sorted(set(list(xon_hit.get("breaches") or []) + list(lc_hit.get("sources") or [])))
+                exposed_fields = list(lc_hit.get("fields") or [])
                 if hr_hit.get("compromised") or breaches:
+                    full_name = str((p_info or {}).get("name") or "").strip()
+                    role = str((p_info or {}).get("role") or "").strip()
+                    label = f"{full_name} ({role})" if (full_name and role) else full_name
                     return {
+                        "name_label": label,
                         "email": mask_sensitive(addr, "email") if redact else addr,
-                        "breaches": breaches[:10],
+                        "breaches": breaches[:12],
+                        "exposed_data": exposed_fields[:10],
                         "stealer_records": int(hr_hit.get("stealer_records", 0) or 0),
                         "affected_machines": list(hr_hit.get("affected_machines") or [])[:5],
                         "urls": list(hr_hit.get("urls") or [])[:8],
@@ -1189,63 +1309,94 @@ class LeakIntelligenceEngine:
                 return None
 
             checked_rows = await asyncio.gather(
-                *[_verify_public_email(i, em) for i, em in enumerate(discovered_emails)],
+                *[_verify_one(i, em, pub, pi) for i, (em, pub, pi) in enumerate(emails_to_verify)],
                 return_exceptions=True,
             )
             verified_compromised = [r for r in checked_rows if isinstance(r, dict)]
 
-            if verified_compromised:
-                comp_emails = [r["email"] for r in verified_compromised]
-                comp_breaches = sorted({b for r in verified_compromised for b in r.get("breaches", [])})
-                comp_urls = []
-                for r in verified_compromised:
-                    for u in r.get("urls", []):
-                        if u not in comp_urls:
-                            comp_urls.append(u)
-                comp_machines = [m for r in verified_compromised for m in r.get("affected_machines", [])][:8]
-                findings.append(
-                    {
-                        "collector": "public_staff_email_audit",
-                        "category": "breach",
-                        "severity": "critical",
-                        "title": (
-                            f"{len(verified_compromised)} of {len(discovered_emails)} Publicly Discovered "
-                            f"'@{clean}' Email(s) Confirmed Compromised"
+        staff_directory_labels: List[str] = []
+        for p in discovered_people[:20]:
+            nm = str(p.get("name") or "").strip()
+            rl = str(p.get("role") or "").strip()
+            em = str(p.get("email") or "").strip()
+            src = str(p.get("source") or "").strip()
+            head = f"{nm} ({rl})" if (nm and rl) else (nm or em)
+            if nm and em:
+                head = f"{head} — {em}"
+            if src:
+                head = f"{head} [{src}]"
+            if head:
+                staff_directory_labels.append(head)
+
+        if verified_compromised:
+            comp_emails = [r["email"] for r in verified_compromised]
+            comp_names = [r["name_label"] for r in verified_compromised if r.get("name_label")]
+            comp_breaches = sorted({b for r in verified_compromised for b in r.get("breaches", [])})
+            comp_fields = sorted({fld for r in verified_compromised for fld in r.get("exposed_data", [])})
+            comp_urls: List[str] = []
+            for r in verified_compromised:
+                for u in r.get("urls", []):
+                    if u not in comp_urls:
+                        comp_urls.append(u)
+            comp_machines = [m for r in verified_compromised for m in r.get("affected_machines", [])][:8]
+            findings.append(
+                {
+                    "collector": "public_staff_email_audit",
+                    "category": "breach",
+                    "severity": "critical",
+                    "title": (
+                        f"{len(verified_compromised)} Discovered '@{clean}' Staff Account(s) Confirmed Compromised"
+                        + (f" ({', '.join(comp_names[:3])})" if comp_names else "")
+                    ),
+                    "entity_type": "domain",
+                    "normalized_value": clean,
+                    "confidence": "verified",
+                    "evidence": {
+                        "compromised_names": comp_names,
+                        "sample_staff_emails": comp_emails,
+                        "breaches": comp_breaches[:15],
+                        "exposed_data": comp_fields[:12],
+                        "urls": comp_urls[:12],
+                        "affected_machines": comp_machines,
+                        "staff_directory": staff_directory_labels[:15],
+                        "email_pattern": email_pattern,
+                        "public_emails_checked": discovered_emails,
+                        "discovery_sources": discovery_sources,
+                    },
+                }
+            )
+        elif discovered_emails or staff_directory_labels:
+            unlock_hint = (
+                ""
+                if configured_people_apis
+                else " For full employee rosters (names, titles & LinkedIn emails), configure free-tier "
+                "HUNTER_API_KEY (50/mo free), TOMBA_API_KEY (25/mo free), or BRAVE_SEARCH_API_KEY (2,000/mo free), "
+                "or audit your own staff list in Tool 03."
+            )
+            findings.append(
+                {
+                    "collector": "public_staff_email_audit",
+                    "category": "identity_intel",
+                    "severity": "info",
+                    "title": (
+                        f"Discovered {len(staff_directory_labels)} Staff Profile(s) & {len(discovered_emails)} "
+                        f"Public '@{clean}' Email(s) — 0 Compromised in Free Feeds"
+                    ),
+                    "entity_type": "domain",
+                    "normalized_value": clean,
+                    "confidence": "verified",
+                    "evidence": {
+                        "staff_directory": staff_directory_labels[:20],
+                        "email_pattern": email_pattern,
+                        "public_emails_checked": discovered_emails,
+                        "discovery_sources": discovery_sources,
+                        "details": (
+                            "Automatically verified discovered addresses against Hudson Rock, LeakCheck Public, "
+                            f"and XposedOrNot.{unlock_hint}"
                         ),
-                        "entity_type": "domain",
-                        "normalized_value": clean,
-                        "confidence": "verified",
-                        "evidence": {
-                            "sample_staff_emails": comp_emails,
-                            "breaches": comp_breaches[:15],
-                            "urls": comp_urls[:12],
-                            "affected_machines": comp_machines,
-                            "public_emails_checked": discovered_emails,
-                        },
-                    }
-                )
-            else:
-                findings.append(
-                    {
-                        "collector": "public_staff_email_audit",
-                        "category": "identity_intel",
-                        "severity": "info",
-                        "title": (
-                            f"Checked {len(discovered_emails)} Publicly Published '@{clean}' Email(s) — "
-                            "0 Compromised in Free Feeds"
-                        ),
-                        "entity_type": "domain",
-                        "normalized_value": clean,
-                        "confidence": "verified",
-                        "evidence": {
-                            "public_emails_checked": discovered_emails,
-                            "details": (
-                                "These publicly listed addresses were automatically checked against Hudson Rock and "
-                                "XposedOrNot. To audit non-public staff emails, run Tool 03 (Staff email audit)."
-                            ),
-                        },
-                    }
-                )
+                    },
+                }
+            )
 
         for b in xon_dom.get("breaches") or []:
             exp_data = b.get("exposed_data") or []
@@ -1345,12 +1496,15 @@ class LeakIntelligenceEngine:
             "exposed": any(f.get("severity") != "info" for f in findings),
             "domain_breach_count": len(xon_dom.get("breaches") or []),
             "comb_staff_leak_hits": int(comb_res.get("total_records", 0) or 0),
+            "staff_directory": discovered_people,
+            "email_pattern": email_pattern,
             "public_emails_discovered": discovered_emails,
             "public_emails_compromised": len(verified_compromised),
             "local_staff_leak_hits": len(local_staff_hits),
             "providers": {
                 "xposedornot_domain": xon_dom.get("status"),
                 "proxynova_comb": comb_res.get("status"),
+                "people_osint": ",".join(discovery_sources) or "checked",
                 "intelx": intelx_res.get("status"),
                 "crawled_leak_index": f"{len(local_staff_hits)}_hits",
             },

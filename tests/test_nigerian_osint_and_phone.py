@@ -591,7 +591,7 @@ def test_proxynova_comb_and_passive_public_email_discovery_list_emails_without_p
     mock_client.get.return_value = comb_resp
 
     async def _fake_hr_email(addr: str, kind: str = "email"):
-        if addr == "security@cybercorp.ng":
+        if addr == "ada.lovelace@cybercorp.ng":
             return {
                 "compromised": True,
                 "stealer_records": 1,
@@ -605,9 +605,46 @@ def test_proxynova_comb_and_passive_public_email_discovery_list_emails_without_p
         patch.object(engine, "_query_xposedornot_domain", new=AsyncMock(return_value={"status": "clean", "breaches": []})),
         patch.object(engine, "_query_intelx", new=AsyncMock(return_value={"status": "not_configured", "records": []})),
         patch.object(
+            engine.people_osint,
+            "discover_staff",
+            new=AsyncMock(
+                return_value={
+                    "domain": "cybercorp.ng",
+                    "people": [
+                        {
+                            "name": "Ada Lovelace",
+                            "role": "CTO",
+                            "email": "",
+                            "linkedin": "https://linkedin.com/in/adalovelace",
+                            "source": "website_team",
+                        }
+                    ],
+                    "emails": ["info@cybercorp.ng"],
+                    "candidate_email_map": {
+                        "ada.lovelace@cybercorp.ng": {"name": "Ada Lovelace", "role": "CTO"}
+                    },
+                    "email_pattern": "{first}.{last}",
+                    "sources_queried": ["website", "ubuntu_pgp", "github_people"],
+                    "configured_people_apis": [],
+                }
+            ),
+        ),
+        patch.object(
             engine,
-            "_discover_public_domain_emails",
-            new=AsyncMock(return_value=["info@cybercorp.ng", "security@cybercorp.ng"]),
+            "_query_leakcheck_public",
+            new=AsyncMock(
+                side_effect=lambda addr: (
+                    {
+                        "provider": "leakcheck_public",
+                        "status": "exposed",
+                        "found": 1,
+                        "sources": ["CorpLeak2025 (2025-01)"],
+                        "fields": ["password", "name"],
+                    }
+                    if addr == "ada.lovelace@cybercorp.ng"
+                    else {"provider": "leakcheck_public", "status": "clean", "found": 0, "sources": [], "fields": []}
+                )
+            ),
         ),
         patch.object(
             engine,
@@ -634,5 +671,97 @@ def test_proxynova_comb_and_passive_public_email_discovery_list_emails_without_p
     assert comb_finding["evidence"]["password_records_count"] == 2
     pub_finding = next(f for f in res["findings"] if f["collector"] == "public_staff_email_audit")
     assert pub_finding["severity"] == "critical"
-    assert pub_finding["evidence"]["sample_staff_emails"] == ["se***@cybercorp.ng"]
+    assert pub_finding["evidence"]["compromised_names"] == ["Ada Lovelace (CTO)"]
+    assert pub_finding["evidence"]["sample_staff_emails"] == ["ad***@cybercorp.ng"]
+    assert "CorpLeak2025 (2025-01)" in pub_finding["evidence"]["breaches"]
     assert "https://sso.cybercorp.ng/login" in pub_finding["evidence"]["urls"]
+
+
+def test_people_osint_extracts_names_and_emails_from_html_pgp_hunter_tomba_and_brave():
+    from unittest.mock import MagicMock
+    from oranfe.modules.people_osint import PeopleAndStaffOSINT, generate_candidate_emails
+
+    html = """
+    <html><head>
+      <script type="application/ld+json">
+        {"@type":"Organization","founder":{"@type":"Person","name":"Adetokunbo Omotosho","jobTitle":"CEO"}}
+      </script>
+    </head><body>
+      <div><h3>Ayomide Daniels</h3><p>Co-Founder &amp; Head of Technology</p></div>
+      <a href="mailto:info@cybercorp.ng">info@cybercorp.ng</a>
+    </body></html>
+    """
+    people, emails = PeopleAndStaffOSINT._extract_people_from_html(html, "cybercorp.ng")
+    names = {p["name"] for p in people}
+    assert "Adetokunbo Omotosho" in names
+    assert "Ayomide Daniels" in names
+    assert emails == ["info@cybercorp.ng"]
+    assert generate_candidate_emails("Adetokunbo Omotosho", "cybercorp.ng", "{first}.{last}")[0] == "adetokunbo.omotosho@cybercorp.ng"
+
+    # PGP HKP uid name + email extraction
+    pgp_resp = MagicMock()
+    pgp_resp.status_code = 200
+    pgp_resp.text = "info:1:1\nuid:Gbolade%20Awelewa%20<gbolade@cybercorp.ng>:1700000000::\n"
+    pgp_client = AsyncMock()
+    pgp_client.__aenter__.return_value = pgp_client
+    pgp_client.get.return_value = pgp_resp
+
+    collector = PeopleAndStaffOSINT()
+    with patch("oranfe.modules.people_osint.httpx.AsyncClient", return_value=pgp_client):
+        pgp = asyncio.run(collector.collect_pgp_people("cybercorp.ng"))
+    assert pgp["emails"] == ["gbolade@cybercorp.ng"]
+    assert pgp["people"][0]["name"] == "Gbolade Awelewa"
+
+    # Hunter.io + Brave Search optional free-tier APIs
+    hunter_resp = MagicMock()
+    hunter_resp.status_code = 200
+    hunter_resp.json.return_value = {
+        "data": {
+            "pattern": "{first}.{last}",
+            "emails": [
+                {
+                    "value": "chidi.okafor@cybercorp.ng",
+                    "first_name": "Chidi",
+                    "last_name": "Okafor",
+                    "position": "Security Architect",
+                    "linkedin": "https://linkedin.com/in/chidiokafor",
+                }
+            ],
+        }
+    }
+    hunter_client = AsyncMock()
+    hunter_client.__aenter__.return_value = hunter_client
+    hunter_client.get.return_value = hunter_resp
+    collector.hunter_key = "test-hunter-key"
+    with patch("oranfe.modules.people_osint.httpx.AsyncClient", return_value=hunter_client):
+        h_res = asyncio.run(collector.query_hunter_domain("cybercorp.ng"))
+    assert h_res["pattern"] == "{first}.{last}"
+    assert h_res["people"][0]["name"] == "Chidi Okafor"
+    assert h_res["emails"] == ["chidi.okafor@cybercorp.ng"]
+
+    brave_resp_1 = MagicMock()
+    brave_resp_1.status_code = 200
+    brave_resp_1.json.return_value = {
+        "web": {
+            "results": [
+                {
+                    "title": "Ngozi Eze - Chief Information Security Officer - Cybercorp | LinkedIn",
+                    "url": "https://ng.linkedin.com/in/ngozieze",
+                }
+            ]
+        }
+    }
+    brave_resp_2 = MagicMock()
+    brave_resp_2.status_code = 200
+    brave_resp_2.json.return_value = {
+        "web": {"results": [{"title": "Contact", "description": "Reach press@cybercorp.ng"}]}
+    }
+    brave_client = AsyncMock()
+    brave_client.__aenter__.return_value = brave_client
+    brave_client.get.side_effect = [brave_resp_1, brave_resp_2]
+    collector.brave_key = "test-brave-key"
+    with patch("oranfe.modules.people_osint.httpx.AsyncClient", return_value=brave_client):
+        b_res = asyncio.run(collector.query_brave_staff("cybercorp.ng"))
+    assert b_res["people"][0]["name"] == "Ngozi Eze"
+    assert "Chief Information Security Officer" in b_res["people"][0]["role"]
+    assert b_res["emails"] == ["press@cybercorp.ng"]

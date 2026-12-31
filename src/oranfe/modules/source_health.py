@@ -35,6 +35,7 @@ SOURCE_LABELS = {
     "xposedornot": "XposedOrNot",
     "xposedornot_domain": "XposedOrNot (domain)",
     "proxynova_comb": "ProxyNova COMB",
+    "leakcheck_public": "LeakCheck (public)",
 }
 
 _MAX_DEPTH = 5

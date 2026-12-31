@@ -199,8 +199,10 @@ def test_api_v1_feeds_status_cisa_kev_threat_feeds_and_webhook_ssrf_guard():
         st = client.get("/api/v1/feeds/status")
         assert st.status_code == 200
         d = st.json()["data"]
-        assert d["total_integrations"] == 36
+        assert d["total_integrations"] == 41
         assert d["free_zero_key_feeds"]["proxynova_comb_free"] is True
+        assert d["free_zero_key_feeds"]["leakcheck_public_free"] is True
+        assert d["free_zero_key_feeds"]["public_people_osint_free"] is True
         assert d["free_zero_key_feeds"]["hudson_rock_infostealer_free"] is True
         assert d["free_zero_key_feeds"]["cisa_kev_catalog_free"] is True
         assert d["free_zero_key_feeds"]["ransomware_live_free"] is True

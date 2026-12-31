@@ -510,9 +510,14 @@
       add("Password risk", ev.password_risk, true);
     }
     add("Industry", ev.industry);
-    add("Leaked in", ev.breaches || ev.databases);
+    add("Leaked in", ev.breaches || ev.databases || ev.sources);
+    add("Compromised names", ev.compromised_names);
     add("Affected staff emails", ev.sample_staff_emails, true);
+    add("Usernames", ev.usernames, true);
+    add("Discovered staff", ev.staff_directory);
+    add("Email format", ev.email_pattern, true);
     add("Public emails checked", ev.public_emails_checked, true);
+    add("Discovery sources", ev.discovery_sources, true);
     if (ev.password_records_count) {
       add("Password records", `${Number(ev.password_records_count).toLocaleString()} credential record(s) (redacted)`, true);
     }

@@ -1541,12 +1541,43 @@ class ThreatFeedsEngine:
                             for fld in (r.get("fields") or [])
                         }
                     )
+                    sample_staff_emails = sorted(
+                        {
+                            mask_sensitive(str(r.get("email")).strip().lower(), "email")
+                            for r in results
+                            if isinstance(r, dict) and r.get("email") and "@" in str(r.get("email"))
+                        }
+                    )[:20]
+                    compromised_names = sorted(
+                        {
+                            str(
+                                r.get("name")
+                                or f"{r.get('first_name') or ''} {r.get('last_name') or ''}"
+                            ).strip()
+                            for r in results
+                            if isinstance(r, dict)
+                            and str(
+                                r.get("name")
+                                or f"{r.get('first_name') or ''} {r.get('last_name') or ''}"
+                            ).strip()
+                        }
+                    )[:20]
+                    usernames = sorted(
+                        {
+                            str(r.get("username")).strip()
+                            for r in results
+                            if isinstance(r, dict) and r.get("username")
+                        }
+                    )[:20]
                     return {
                         "provider": "leakcheck",
                         "status": "exposed" if results else "clean",
                         "found": int(raw.get("found", len(results)) or 0),
                         "sources": sources[:25],
                         "exposed_fields": fields[:15],
+                        "sample_staff_emails": sample_staff_emails,
+                        "compromised_names": compromised_names,
+                        "usernames": usernames,
                         "source_url": "https://leakcheck.io/",
                     }
 
@@ -1590,14 +1621,30 @@ class ThreatFeedsEngine:
                             for e in entries
                             if e.get("email") and "@" in str(e.get("email"))
                         }
-                    )[:15]
-                    # NEVER return plaintext passwords — strictly masked emails, counts & database names!
+                    )[:20]
+                    compromised_names = sorted(
+                        {
+                            str(e.get("name")).strip()
+                            for e in entries
+                            if e.get("name") and len(str(e.get("name")).strip()) >= 3
+                        }
+                    )[:20]
+                    usernames = sorted(
+                        {
+                            str(e.get("username")).strip()
+                            for e in entries
+                            if e.get("username")
+                        }
+                    )[:20]
+                    # NEVER return plaintext passwords — strictly masked emails, names, counts & database names!
                     return {
                         "provider": "dehashed",
                         "status": "exposed" if entries else "clean",
                         "total": int(raw.get("total", len(entries)) or 0),
                         "databases": dbs[:25],
                         "sample_staff_emails": sample_staff_emails,
+                        "compromised_names": compromised_names,
+                        "usernames": usernames,
                         "password_records_count": pw_records,
                         "password_material_exposed": has_password_exposure,
                         "source_url": "https://dehashed.com/",

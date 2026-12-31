@@ -164,6 +164,10 @@ class Config:
             "ipqs_api_key": "IPQS_API_KEY",
             "twilio_account_sid": "TWILIO_ACCOUNT_SID",
             "twilio_auth_token": "TWILIO_AUTH_TOKEN",
+            "hunter_api_key": "HUNTER_API_KEY",
+            "tomba_api_key": "TOMBA_API_KEY",
+            "tomba_api_secret": "TOMBA_API_SECRET",
+            "brave_search_api_key": "BRAVE_SEARCH_API_KEY",
         }
         for cfg_key, env_key in feed_env_map.items():
             self.config["feeds"][cfg_key] = os.getenv(
@@ -284,6 +288,8 @@ class Config:
             "pwned_passwords_k_anonymity": True,
             "xposedornot_free": True,
             "proxynova_comb_free": True,
+            "leakcheck_public_free": True,
+            "public_people_osint_free": True,
             "hudson_rock_infostealer_free": True,
             "cisa_kev_catalog_free": True,
             "shodan_internetdb_free": True,
@@ -318,6 +324,11 @@ class Config:
             "dehashed_api": bool(
                 self.get("feeds.dehashed_email") and self.get("feeds.dehashed_api_key")
             ),
+            "hunter_domain_api": bool(self.get("feeds.hunter_api_key")),
+            "tomba_domain_api": bool(
+                self.get("feeds.tomba_api_key") and self.get("feeds.tomba_api_secret")
+            ),
+            "brave_search_people_api": bool(self.get("feeds.brave_search_api_key")),
             "shodan_full_api": bool(self.get("shodan.api_key")),
             "virustotal_v3_api": bool(self.get("feeds.virustotal_api_key")),
             "abuseipdb_v2_api": bool(self.get("feeds.abuseipdb_api_key")),
