@@ -149,7 +149,7 @@ def test_leak_engine_correlates_locally_crawled_darkweb_leaks():
     )
     engine = LeakIntelligenceEngine(storage=storage)
     with (
-        patch.object(engine, "_query_xposedornot", new=AsyncMock(return_value={"provider": "xposedornot", "status": "clean", "breaches": []})),
+        patch.object(engine, "_query_xposedornot", new=AsyncMock(return_value={"provider": "xposedornot", "status": "clean", "breaches": [], "breach_details": [], "pastes_count": 0})),
         patch.object(engine, "_query_hibp_v3", new=AsyncMock(return_value={"provider": "hibp_v3", "status": "not_configured", "breaches": []})),
         patch.object(engine, "_query_intelx", new=AsyncMock(return_value={"provider": "intelx", "status": "not_configured", "records": []})),
         patch.object(engine, "_query_gravatar", new=AsyncMock(return_value={"provider": "gravatar", "exists": False})),
@@ -158,3 +158,49 @@ def test_leak_engine_correlates_locally_crawled_darkweb_leaks():
         assert res["exposed"] is True
         assert res["providers"]["crawled_leak_index"] == "1_hits"
         assert any(f["collector"] == "crawled_leak_index" for f in res["findings"])
+
+
+def test_xposedornot_analytics_emits_per_breach_sites_dates_and_password_risk():
+    engine = LeakIntelligenceEngine()
+    analytics_mock = {
+        "provider": "xposedornot",
+        "status": "exposed",
+        "breaches": ["Canva", "LinkedIn", "Adobe"],
+        "breach_details": [
+            {
+                "breach": "Canva",
+                "domain": "canva.com",
+                "breach_date": "2019",
+                "industry": "Technology",
+                "password_risk": "hardtocrack",
+                "exposed_data": ["Email addresses", "Passwords", "Usernames"],
+                "details": "Canva suffered a data breach in May 2019.",
+            },
+            {
+                "breach": "Adobe",
+                "domain": "adobe.com",
+                "breach_date": "2013",
+                "industry": "Software",
+                "password_risk": "plaintext",
+                "exposed_data": ["Email addresses", "Passwords", "Password hints"],
+                "details": "Adobe credentials were exposed in October 2013.",
+            },
+        ],
+        "pastes_count": 1,
+    }
+    with (
+        patch.object(engine, "_query_xposedornot", new=AsyncMock(return_value=analytics_mock)),
+        patch.object(engine, "_query_hibp_v3", new=AsyncMock(return_value={"provider": "hibp_v3", "status": "not_configured", "breaches": []})),
+        patch.object(engine, "_query_intelx", new=AsyncMock(return_value={"provider": "intelx", "status": "not_configured", "records": []})),
+        patch.object(engine, "_query_gravatar", new=AsyncMock(return_value={"provider": "gravatar", "exists": False})),
+    ):
+        res = asyncio.run(engine.check_email_exposure("user@gmail.com", redact=True))
+        titles = [f["title"] for f in res["findings"]]
+        assert any("Canva" in t and "2019" in t for t in titles)
+        assert any("Adobe" in t and "2013" in t for t in titles)
+        assert any("LinkedIn" in t for t in titles)
+        assert any("Public Paste" in t for t in titles)
+        adobe = next(f for f in res["findings"] if "Adobe" in f["title"])
+        assert adobe["severity"] == "critical"
+        assert adobe["evidence"]["password_risk"] == "plaintext"
+        assert "Passwords" in adobe["evidence"]["exposed_data"]

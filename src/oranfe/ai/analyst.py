@@ -44,6 +44,22 @@ class ExposureAnalysisSchema(BaseModel):
     citations: List[CitationItem] = Field(default_factory=list)
 
 
+CONSUMER_EMAIL_DOMAINS = {
+    "gmail.com",
+    "googlemail.com",
+    "yahoo.com",
+    "outlook.com",
+    "hotmail.com",
+    "live.com",
+    "icloud.com",
+    "me.com",
+    "proton.me",
+    "protonmail.com",
+    "aol.com",
+    "mail.com",
+}
+
+
 # Static system prompt kept byte-identical at prompt prefix for KV-cache & TTFT optimization (AI 1/5)
 STATIC_SYSTEM_PROMPT = (
     "You are a defensive Cybersecurity & OSINT Exposure Analyst for Oranfe. "
@@ -187,12 +203,34 @@ class AIExposureAnalyst:
                 "Prompt-injection payload detected inside untrusted scraped OSINT content and neutralized by OWASP LLM01 guardrails."
             )
 
-        # Pair top findings with retrieved Hybrid RAG playbooks
+        # Pair top findings with retrieved Hybrid RAG playbooks (filtered for relevance; never cut mid-sentence)
         steps: List[Dict[str, Any]] = []
         citations: List[Dict[str, Any]] = []
         seen_refs = set()
 
-        for idx, chunk in enumerate(rag_chunks[:4]):
+        finding_cats = {(f.get("category") or "").lower() for f in findings if f.get("category")}
+        target_domain = target.split("@", 1)[1].lower().strip() if "@" in (target or "") else ""
+        is_personal_freemail = scan_type == "individual" and target_domain in CONSUMER_EMAIL_DOMAINS
+
+        selected_chunks = list(rag_chunks)
+        if finding_cats:
+            relevant = [
+                c
+                for c in selected_chunks
+                if (c.get("category") or "").lower() in finding_cats
+                or (scan_type == "individual" and c.get("id") in ("kb_password_breach_01", "kb_individual_footprint_12"))
+            ]
+            if relevant:
+                selected_chunks = relevant
+        if is_personal_freemail:
+            selected_chunks.sort(
+                key=lambda c: (
+                    1 if c.get("id") == "kb_staff_breach_02" else 0,
+                    0 if c.get("id") == "kb_password_breach_01" else 1,
+                )
+            )
+
+        for idx, chunk in enumerate(selected_chunks[:4]):
             matched_fids = [
                 f["id"]
                 for f in findings
@@ -205,7 +243,7 @@ class AIExposureAnalyst:
                 {
                     "priority": prio,
                     "action": chunk["title"],
-                    "rationale": chunk["content"][:320],
+                    "rationale": chunk["content"],
                     "cited_finding_ids": matched_fids,
                     "playbook_ids": [chunk["id"]],
                     "source_url": chunk["source_url"],

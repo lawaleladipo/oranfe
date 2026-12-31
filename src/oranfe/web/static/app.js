@@ -399,6 +399,41 @@
     if (fbRow) fbRow.classList.remove("hidden");
   }
 
+  function renderEvidenceRows(ev) {
+    if (!ev || typeof ev !== "object") return "";
+    const rows = [];
+    const add = (label, val, isCode = false) => {
+      if (val === undefined || val === null || val === "" || (Array.isArray(val) && !val.length)) return;
+      const text = Array.isArray(val) ? val.join(", ") : String(val);
+      rows.push(`<dt>${esc(label)}</dt><dd>${isCode ? `<code>${esc(text)}</code>` : esc(text)}</dd>`);
+    };
+    add("Breach site", ev.breach_name || ev.name);
+    add("Domain", ev.domain, true);
+    add("Breach date", ev.breach_date);
+    add("Exposed data", ev.exposed_data || ev.data_classes);
+    if (ev.password_risk && ev.password_risk !== "unknown") {
+      add("Password risk", ev.password_risk, true);
+    }
+    add("Industry", ev.industry);
+    add("Leaked in", ev.breaches);
+    add("Summary", ev.details);
+    add("Password note", ev.password_guidance);
+    add("Stealers", ev.stealers_count ? `${ev.stealers_count} infostealer log(s)` : "");
+    add("Compromised URLs", ev.urls);
+    add("Open ports", ev.ports, true);
+    add("CVEs", ev.vulns || ev.cves, true);
+    add("Lookalikes", ev.lookalikes);
+    add("Pastes", ev.pastes_count ? `${ev.pastes_count} public paste dump(s)` : "");
+    if (Array.isArray(ev.matches) && ev.matches.length) {
+      const mText = ev.matches.map((m) => (typeof m === "object" ? (m.url || m.indicator_type || JSON.stringify(m)) : String(m))).slice(0, 6);
+      add("Matches", mText, true);
+    }
+    if (Array.isArray(ev.records) && ev.records.length) {
+      add("Records", `${ev.records.length} record(s) matched`);
+    }
+    return rows.join("");
+  }
+
   function renderFindings(findings) {
     const list = document.getElementById("findings-list");
     if (!list) return;
@@ -407,21 +442,142 @@
       return;
     }
     const groups = SEVERITIES.map((sev) => [sev, findings.filter((f) => String(f.severity || "info").toLowerCase() === sev)]).filter(([, items]) => items.length);
+    let shownIdx = 0;
     list.innerHTML = groups
       .map(([sev, items]) => `
         <h4 class="f-group sev-${sev}">${sev} · ${items.length}</h4>
-        ${items.map((f) => `
-          <details class="finding">
+        ${items.map((f) => {
+          const autoOpen = shownIdx < 3 && (sev === "critical" || sev === "high");
+          shownIdx += 1;
+          return `
+          <details class="finding"${autoOpen ? " open" : ""}>
             <summary><span class="f-title">${esc(f.title)}</span><span class="f-src">${esc(f.collector)}</span></summary>
             <dl class="f-body">
               <dt>Entity</dt><dd><code>${esc(f.normalized_value)}</code></dd>
+              ${renderEvidenceRows(f.evidence)}
               <dt>Category</dt><dd>${esc(f.category)}</dd>
               <dt>Confidence</dt><dd>${esc(f.confidence)}</dd>
               ${f.source_url ? `<dt>Source</dt><dd><a href="${esc(f.source_url)}" target="_blank" rel="noopener noreferrer">${esc(f.source_url)} &nearr;</a></dd>` : ""}
             </dl>
-          </details>`).join("")}`)
+          </details>`;
+        }).join("")}`)
       .join("");
   }
+
+  // --- Client-side serverless-safe report export + ephemeral sessionStorage history ---
+  const SESSION_SCANS_KEY = "oranfe_session_scans";
+
+  function saveScanToSession(payload) {
+    if (!payload || !payload.job || payload.sample) return;
+    try {
+      const existing = JSON.parse(sessionStorage.getItem(SESSION_SCANS_KEY) || "[]");
+      const filtered = existing.filter((item) => item && item.job && item.job.id !== payload.job.id);
+      filtered.unshift(payload);
+      sessionStorage.setItem(SESSION_SCANS_KEY, JSON.stringify(filtered.slice(0, 10)));
+    } catch (_) {}
+  }
+
+  function loadSessionScans() {
+    try {
+      const items = JSON.parse(sessionStorage.getItem(SESSION_SCANS_KEY) || "[]");
+      return Array.isArray(items) ? items : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function buildMarkdownReport(payload) {
+    const job = payload.job || {};
+    const findings = payload.findings || [];
+    const ai = job.ai_analysis || {};
+    const lines = [
+      "# Oranfe Exposure & OSINT Intelligence Report",
+      "",
+      `- **Scan ID:** \`${job.id || "local"}\``,
+      `- **Type:** \`${job.scan_type || ""}\``,
+      `- **Target:** \`${job.target || ""}\``,
+      `- **Status:** \`${job.status || ""}\``,
+      `- **Risk Score:** **${job.risk_score ?? 0}/100** (\`${String(job.severity || "info").toUpperCase()}\`)`,
+      "",
+      "## Executive Summary",
+      ai.executive_summary || "No executive summary generated.",
+      "",
+      "## Attack Path Assessment",
+      ai.attack_path_summary || "N/A",
+      "",
+      `## Findings (${findings.length})`,
+      "",
+      "| Severity | Source | Title | Entity | Details |",
+      "| :--- | :--- | :--- | :--- | :--- |",
+    ];
+    findings.forEach((f) => {
+      const ev = f.evidence || {};
+      const detailParts = [];
+      if (ev.breach_date) detailParts.push(`Date: ${ev.breach_date}`);
+      if (ev.exposed_data && ev.exposed_data.length) detailParts.push(`Data: ${ev.exposed_data.join(", ")}`);
+      if (ev.password_risk && ev.password_risk !== "unknown") detailParts.push(`Password risk: ${ev.password_risk}`);
+      if (ev.breaches && ev.breaches.length) detailParts.push(`Breaches: ${ev.breaches.join(", ")}`);
+      const title = String(f.title || "").replace(/\|/g, "/");
+      const det = detailParts.join(" · ").replace(/\|/g, "/");
+      lines.push(`| ${String(f.severity || "info").toUpperCase()} | ${f.collector || ""} | ${title} | \`${f.normalized_value || ""}\` | ${det} |`);
+    });
+    lines.push("", "## Grounded Remediation Playbook", "");
+    (ai.remediation_steps || []).forEach((s, i) => {
+      lines.push(`${i + 1}. **[${s.priority || "P2"}] ${s.action || ""}**`);
+      lines.push(`   - ${s.rationale || ""}`);
+      if (s.source_url) lines.push(`   - Reference: ${s.source_url}`);
+    });
+    lines.push("", "---", "Generated by Oranfe (Authorised Defensive OSINT Platform).");
+    return lines.join("\n");
+  }
+
+  function buildCsvReport(payload) {
+    const findings = payload.findings || [];
+    const cell = (v) => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
+    const rows = [["severity", "category", "collector", "title", "entity", "confidence", "breach_date", "exposed_data", "password_risk", "source_url"].join(",")];
+    findings.forEach((f) => {
+      const ev = f.evidence || {};
+      rows.push([
+        cell(f.severity),
+        cell(f.category),
+        cell(f.collector),
+        cell(f.title),
+        cell(f.normalized_value),
+        cell(f.confidence),
+        cell(ev.breach_date || ""),
+        cell(Array.isArray(ev.exposed_data) ? ev.exposed_data.join("; ") : (Array.isArray(ev.breaches) ? ev.breaches.join("; ") : "")),
+        cell(ev.password_risk || ""),
+        cell(f.source_url || ""),
+      ].join(","));
+    });
+    return rows.join("\n");
+  }
+
+  function downloadBlob(filename, content, mimeType) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
+  function bindLocalExport(id, ext, mime, builder) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("click", (e) => {
+      if (!latestScanPayload || !latestScanPayload.job) return;
+      e.preventDefault();
+      const jobId = String(latestScanPayload.job.id || "report").replace(/[^a-zA-Z0-9_-]/g, "_");
+      downloadBlob(`oranfe_${jobId}.${ext}`, builder(latestScanPayload), mime);
+    });
+  }
+  bindLocalExport("export-md", "md", "text/markdown;charset=utf-8", buildMarkdownReport);
+  bindLocalExport("export-csv", "csv", "text/csv;charset=utf-8", buildCsvReport);
+  bindLocalExport("export-json", "json", "application/json;charset=utf-8", (p) => JSON.stringify(p, null, 2));
 
   function setReportHeader(job) {
     const title = document.getElementById("scan-title");
@@ -520,13 +676,26 @@
     document.getElementById("export-md").href = `/api/v1/scans/${encodeURIComponent(jobId)}/export?format=markdown`;
     document.getElementById("export-csv").href = `/api/v1/scans/${encodeURIComponent(jobId)}/export?format=csv`;
     document.getElementById("export-json").href = `/api/v1/scans/${encodeURIComponent(jobId)}/export?format=json`;
-    const res = await apiJson(`/api/v1/scans/${encodeURIComponent(jobId)}`);
-    latestScanPayload = res.data;
-    const job = res.data.job;
+    let payloadData = null;
+    try {
+      const res = await apiJson(`/api/v1/scans/${encodeURIComponent(jobId)}`);
+      payloadData = res.data;
+    } catch (err) {
+      const cached = loadSessionScans().find((item) => item.job && item.job.id === jobId);
+      if (!cached) {
+        notify(err.message);
+        return;
+      }
+      payloadData = cached;
+    }
+    latestScanPayload = payloadData;
+    saveScanToSession(payloadData);
+    const job = payloadData.job;
     setReportHeader(job);
-    updateRiskMeter(job.risk_score, job.severity, res.data.findings || []);
-    renderFindings(res.data.findings);
+    updateRiskMeter(job.risk_score, job.severity, payloadData.findings || []);
+    renderFindings(payloadData.findings);
     renderAiAnalysis(job.ai_analysis);
+    ws.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
   }
 
   async function startScan(scanType, target, options = {}, attestation = null) {
@@ -589,6 +758,7 @@
     // Serverless mode completes inline — render immediately without waiting on cross-container SSE
     if (job.status === "completed") {
       latestScanPayload = res.data;
+      saveScanToSession(res.data);
       updateRiskMeter(job.risk_score, job.severity, res.data.findings || []);
       appendSseLine("scan_completed", `Risk ${job.risk_score}/100 · Completed inline`);
       renderFindings(res.data.findings || []);
@@ -893,28 +1063,39 @@
   async function refreshRecentScans() {
     const box = document.getElementById("recent-scans");
     if (!box) return;
+    let remoteJobs = [];
     try {
       const res = await apiJson("/api/v1/scans?limit=10");
-      if (!res.data.length) {
-        box.innerHTML = '<div class="small muted">No scans executed yet. Run any individual, organization, or brand check above.</div>';
-        return;
-      }
-      box.innerHTML = res.data
-        .map(
-          (j) => `
-        <div class="list-item">
-          <div>
-            ${badge(j.severity)} <strong>${esc(j.scan_type)}</strong> — <code>${esc(j.target)}</code>
-            <div class="small muted">ID: ${esc(j.id)} · Status: ${esc(j.status)} · Risk: ${esc(j.risk_score)}/100</div>
-          </div>
-          <button type="button" class="btn btn-ghost view-scan" data-id="${esc(j.id)}">Inspect</button>
-        </div>`
-        )
-        .join("");
-      box.querySelectorAll(".view-scan").forEach((b) =>
-        b.addEventListener("click", () => loadScanDetails(b.dataset.id))
-      );
+      remoteJobs = res.data || [];
     } catch (_) {}
+    const seen = new Set(remoteJobs.map((j) => j.id));
+    const merged = [...remoteJobs];
+    loadSessionScans().forEach((item) => {
+      if (item && item.job && item.job.id && !seen.has(item.job.id)) {
+        seen.add(item.job.id);
+        merged.push(item.job);
+      }
+    });
+    if (!merged.length) {
+      box.innerHTML = '<div class="small muted">No scans in this session yet. Search any indicator above or open the sample report.</div>';
+      return;
+    }
+    box.innerHTML = merged
+      .slice(0, 10)
+      .map(
+        (j) => `
+      <div class="list-item">
+        <div>
+          ${badge(j.severity)} <strong>${esc(j.scan_type)}</strong> — <code>${esc(j.target)}</code>
+          <div class="small muted">ID: ${esc(j.id)} · Status: ${esc(j.status)} · Risk: ${esc(j.risk_score)}/100</div>
+        </div>
+        <button type="button" class="btn btn-ghost view-scan" data-id="${esc(j.id)}">Inspect</button>
+      </div>`
+      )
+      .join("");
+    box.querySelectorAll(".view-scan").forEach((b) =>
+      b.addEventListener("click", () => loadScanDetails(b.dataset.id))
+    );
   }
 
   // --- Threat Feeds Hub, CISA KEV, Webhook Tester & 28-Feed Matrix ---

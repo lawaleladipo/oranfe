@@ -29,6 +29,57 @@ def validate_email(email: str) -> str:
     return clean
 
 
+def _parse_xposedornot_analytics(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Extract per-breach details (site, date, exposed fields, password risk) from XposedOrNot breach-analytics."""
+    raw_exposed = payload.get("ExposedBreaches")
+    if isinstance(raw_exposed, dict):
+        items = raw_exposed.get("breaches_details") or raw_exposed.get("Breaches_Details") or []
+    elif isinstance(raw_exposed, list):
+        items = raw_exposed
+    else:
+        items = []
+
+    details: List[Dict[str, Any]] = []
+    seen = set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("breach") or item.get("breachID") or item.get("name") or "").strip()
+        if not name or name.lower() in seen:
+            continue
+        seen.add(name.lower())
+        raw_data = item.get("xposed_data") or item.get("exposed_data") or []
+        if isinstance(raw_data, str):
+            data_classes = [p.strip() for p in re.split(r"[;,]+", raw_data) if p.strip()]
+        elif isinstance(raw_data, list):
+            data_classes = [str(p).strip() for p in raw_data if str(p).strip()]
+        else:
+            data_classes = []
+        pw_risk = str(item.get("password_risk") or item.get("passwordRisk") or "unknown").strip().lower()
+        details.append(
+            {
+                "breach": name,
+                "domain": str(item.get("domain") or "").strip(),
+                "breach_date": str(item.get("xposed_date") or item.get("breachedDate") or "").strip(),
+                "industry": str(item.get("industry") or "").strip(),
+                "password_risk": pw_risk,
+                "exposed_data": data_classes,
+                "exposed_records": item.get("xposed_records") or item.get("exposedRecords"),
+                "details": str(item.get("details") or item.get("exposureDescription") or "").strip()[:360],
+            }
+        )
+
+    pastes_summary = payload.get("PastesSummary") or {}
+    pastes_cnt = 0
+    if isinstance(pastes_summary, dict):
+        try:
+            pastes_cnt = int(pastes_summary.get("cnt") or 0)
+        except (TypeError, ValueError):
+            pastes_cnt = 0
+
+    return {"breach_details": details, "pastes_count": pastes_cnt}
+
+
 class LeakIntelligenceEngine:
     """
     Correlates email & staff credential leaks across:
@@ -60,34 +111,77 @@ class LeakIntelligenceEngine:
             cb = self.circuits.get("xposedornot")
 
             async def _req() -> Dict[str, Any]:
-                url = f"https://api.xposedornot.com/v1/check-email/{quote(email)}"
+                check_url = f"https://api.xposedornot.com/v1/check-email/{quote(email)}"
+                analytics_url = f"https://api.xposedornot.com/v1/breach-analytics?email={quote(email)}"
+                headers = {"User-Agent": "Oranfe/1.2"}
                 async with httpx.AsyncClient(timeout=self.timeout) as client:
-                    resp = await client.get(url, headers={"User-Agent": "Oranfe/1.0"})
-                    if resp.status_code == 404:
-                        return {"provider": "xposedornot", "status": "clean", "breaches": []}
-                    if resp.status_code >= 500 or resp.status_code == 429:
-                        resp.raise_for_status()
-                    if resp.status_code != 200:
-                        return {
-                            "provider": "xposedornot",
-                            "status": "degraded",
-                            "breaches": [],
-                            "note": f"HTTP {resp.status_code}",
-                        }
-                    payload = resp.json()
-                    raw_breaches = payload.get("breaches") or []
-                    flat: List[str] = []
-                    for item in raw_breaches:
-                        if isinstance(item, list):
-                            flat.extend(str(x) for x in item)
-                        elif isinstance(item, str):
-                            flat.append(item)
+                    check_resp, analytics_resp = await asyncio.gather(
+                        client.get(check_url, headers=headers),
+                        client.get(analytics_url, headers=headers),
+                        return_exceptions=True,
+                    )
+
+                flat: List[str] = []
+                breach_details: List[Dict[str, Any]] = []
+                pastes_count = 0
+                got_any_200 = False
+                all_404 = True
+
+                if isinstance(check_resp, httpx.Response):
+                    if check_resp.status_code >= 500 or check_resp.status_code == 429:
+                        if not (isinstance(analytics_resp, httpx.Response) and analytics_resp.status_code == 200):
+                            check_resp.raise_for_status()
+                    if check_resp.status_code == 200:
+                        got_any_200 = True
+                        all_404 = False
+                        payload = check_resp.json() or {}
+                        for item in payload.get("breaches") or []:
+                            if isinstance(item, list):
+                                flat.extend(str(x) for x in item if str(x).strip())
+                            elif isinstance(item, str) and item.strip():
+                                flat.append(item.strip())
+                    elif check_resp.status_code != 404:
+                        all_404 = False
+
+                if isinstance(analytics_resp, httpx.Response) and analytics_resp.status_code == 200:
+                    got_any_200 = True
+                    all_404 = False
+                    try:
+                        parsed = _parse_xposedornot_analytics(analytics_resp.json() or {})
+                        breach_details = parsed["breach_details"]
+                        pastes_count = parsed["pastes_count"]
+                        for d in breach_details:
+                            flat.append(d["breach"])
+                    except Exception:
+                        pass
+                elif isinstance(analytics_resp, httpx.Response) and analytics_resp.status_code != 404:
+                    all_404 = False
+
+                unique_names = sorted(set(flat))
+                if not got_any_200 and all_404:
                     return {
                         "provider": "xposedornot",
-                        "status": "exposed" if flat else "clean",
-                        "breaches": sorted(set(flat)),
-                        "source_url": "https://xposedornot.com/",
+                        "status": "clean",
+                        "breaches": [],
+                        "breach_details": [],
+                        "pastes_count": 0,
                     }
+                if not got_any_200:
+                    return {
+                        "provider": "xposedornot",
+                        "status": "degraded",
+                        "breaches": [],
+                        "breach_details": [],
+                        "pastes_count": 0,
+                    }
+                return {
+                    "provider": "xposedornot",
+                    "status": "exposed" if (unique_names or pastes_count) else "clean",
+                    "breaches": unique_names,
+                    "breach_details": breach_details,
+                    "pastes_count": pastes_count,
+                    "source_url": "https://xposedornot.com/",
+                }
 
             return await cb.call(
                 lambda: async_retry(
@@ -256,23 +350,86 @@ class LeakIntelligenceEngine:
 
         for bname in xon_res.get("breaches", []):
             breach_names.append(bname)
-        if xon_res.get("breaches"):
-            cnt = len(xon_res["breaches"])
+        xon_details = xon_res.get("breach_details") or []
+        detailed_names = set()
+        for bd in xon_details[:15]:
+            bname = bd.get("breach") or "Unknown Breach"
+            detailed_names.add(bname.lower())
+            bdate = bd.get("breach_date") or ""
+            exposed_data = bd.get("exposed_data") or []
+            pw_risk = (bd.get("password_risk") or "unknown").lower()
+            has_pw = (
+                pw_risk in ("plaintext", "easytocrack")
+                or any("password" in dc.lower() for dc in exposed_data)
+            )
+            date_part = f" ({bdate})" if bdate else ""
+            data_part = f" — {', '.join(exposed_data[:4])}" if exposed_data else ""
+            ev: Dict[str, Any] = {
+                "breach_name": bname,
+                "domain": bd.get("domain") or "",
+                "breach_date": bdate,
+                "exposed_data": exposed_data,
+                "password_risk": pw_risk,
+                "industry": bd.get("industry") or "",
+                "details": bd.get("details") or "",
+            }
+            if has_pw:
+                ev["password_guidance"] = (
+                    "Passwords or password hashes were exposed in this breach. Plaintext passwords are not "
+                    "served by public OSINT feeds; verify your passwords privately using Tool 01 (Password check) "
+                    "and rotate immediately."
+                )
+            findings.append(
+                {
+                    "collector": "xposedornot",
+                    "category": "breach",
+                    "severity": "critical" if pw_risk in ("plaintext", "easytocrack") else "high",
+                    "title": f"Leaked in {bname}{date_part}{data_part}",
+                    "entity_type": "email",
+                    "normalized_value": display_email,
+                    "source_url": "https://xposedornot.com/",
+                    "confidence": "verified",
+                    "evidence": ev,
+                }
+            )
+
+        remaining_xon = [
+            b for b in (xon_res.get("breaches") or []) if b.lower() not in detailed_names
+        ]
+        if remaining_xon:
+            cnt = len(remaining_xon)
+            preview = ", ".join(remaining_xon[:6]) + ("…" if cnt > 6 else "")
             findings.append(
                 {
                     "collector": "xposedornot",
                     "category": "breach",
                     "severity": "critical" if cnt >= 5 else "high",
-                    "title": f"Email Exposed in {cnt} Known Data Breach(es) (XposedOrNot)",
+                    "title": f"Email Exposed in {cnt} Additional Data Breach(es): {preview}",
                     "entity_type": "email",
                     "normalized_value": display_email,
                     "source_url": "https://xposedornot.com/",
                     "confidence": "verified",
                     "evidence": {
                         "breach_count": cnt,
-                        "breaches": xon_res["breaches"][:25],
+                        "breaches": remaining_xon[:25],
                         "domain": domain,
                     },
+                }
+            )
+
+        if (xon_res.get("pastes_count") or 0) > 0:
+            pcnt = int(xon_res["pastes_count"])
+            findings.append(
+                {
+                    "collector": "xposedornot",
+                    "category": "darkweb_leak",
+                    "severity": "high",
+                    "title": f"Email Appeared in {pcnt} Public Paste Dump(s) (XposedOrNot)",
+                    "entity_type": "email",
+                    "normalized_value": display_email,
+                    "source_url": "https://xposedornot.com/",
+                    "confidence": "verified",
+                    "evidence": {"pastes_count": pcnt},
                 }
             )
 

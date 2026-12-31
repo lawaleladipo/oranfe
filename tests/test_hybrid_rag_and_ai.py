@@ -106,3 +106,32 @@ def test_grounded_ai_analyst_and_complexity_routing():
     assert len(res["remediation_steps"]) >= 1
     assert any(c["ref_id"] == "fnd_test_1" for c in res["citations"])
     assert res["ai_meta"]["routing_tier"] == "deep"
+
+
+def test_personal_freemail_remediation_not_truncated_and_excludes_brand_takedown():
+    storage = Storage(db_path=":memory:")
+    rag = HybridRAGRetriever(storage=storage)
+    analyst = AIExposureAnalyst(rag=rag)
+    findings = [
+        {
+            "id": "fnd_breach_1",
+            "collector": "xposedornot",
+            "category": "breach",
+            "severity": "high",
+            "title": "Leaked in Canva (2019) — Email addresses, Passwords",
+            "entity_type": "email",
+            "normalized_value": "la***@gmail.com",
+            "source_url": "https://xposedornot.com/",
+            "confidence": "verified",
+            "evidence": {"breach_name": "Canva", "breach_date": "2019", "exposed_data": ["Email addresses", "Passwords"]},
+        }
+    ]
+    res = asyncio.run(analyst.analyze_scan(scan_type="individual", target="lawaleladipo@gmail.com", findings=findings))
+    steps = res["remediation_steps"]
+    assert len(steps) >= 1
+    # First step for a personal @gmail.com breach must be password containment, not corporate staff IdP
+    assert "Password" in steps[0]["action"]
+    # Zero mid-sentence truncation and zero unrelated Brand Takedown playbook
+    for step in steps:
+        assert step["rationale"].rstrip().endswith(".")
+        assert "Brand Impersonation" not in step["action"]
