@@ -1,4 +1,4 @@
-"""Vercel Python ASGI entrypoint with rewrite path restoration for Omni-Scraper."""
+"""Vercel Python ASGI entrypoint with rewrite path restoration for Oranfe."""
 
 from pathlib import Path
 import sys
@@ -9,7 +9,7 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from omni_scraper.api.app import app as _fastapi_app  # noqa: E402
+from oranfe.api.app import app as _fastapi_app  # noqa: E402
 
 
 class VercelPathRestoreASGI:
@@ -40,11 +40,20 @@ class VercelPathRestoreASGI:
                 scope = dict(scope)
                 scope["path"] = restored_path
                 scope["raw_path"] = restored_path.encode("utf-8")
+                scope["root_path"] = ""
                 scope["query_string"] = urlencode(kept_params).encode("latin-1")
-            elif path in ("/api/index", "/api/index.py"):
+            elif path in ("/api/index", "/api/index/", "/api/index.py", "/api/index.py/"):
                 scope = dict(scope)
                 scope["path"] = "/"
                 scope["raw_path"] = b"/"
+                scope["root_path"] = ""
+            elif path.startswith("/api/index/") or path.startswith("/api/index.py/"):
+                prefix = "/api/index.py" if path.startswith("/api/index.py/") else "/api/index"
+                stripped = path[len(prefix):] or "/"
+                scope = dict(scope)
+                scope["path"] = stripped
+                scope["raw_path"] = stripped.encode("utf-8")
+                scope["root_path"] = ""
 
         await self.asgi_app(scope, receive, send)
 

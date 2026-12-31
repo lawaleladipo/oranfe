@@ -10,7 +10,7 @@ with open(here / "requirements.txt", encoding="utf-8") as f:
     ]
 
 setup(
-    name="omni-scraper",
+    name="oranfe",
     version="1.1.0",
     description=(
         "OPSEC-disciplined Leak Intelligence, Brand Protection & OSINT Platform "
@@ -27,7 +27,7 @@ setup(
     packages=find_packages(where="src"),
     include_package_data=True,
     package_data={
-        "omni_scraper": [
+        "oranfe": [
             "web/templates/*.html",
             "web/static/*",
         ]
@@ -44,7 +44,8 @@ setup(
     },
     entry_points={
         "console_scripts": [
-            "omni-scraper=omni_scraper.cli:cli",
+            "oranfe=oranfe.cli:cli",
+            "omni-scraper=oranfe.cli:cli",  # legacy alias for existing scripts
         ]
     },
 )

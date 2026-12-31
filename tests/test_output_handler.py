@@ -1,4 +1,4 @@
-from omni_scraper.utils.output_handler import OutputHandler
+from oranfe.utils.output_handler import OutputHandler
 
 
 def test_output_handler_creation():

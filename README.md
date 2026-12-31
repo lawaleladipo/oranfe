@@ -1,10 +1,10 @@
-# Omni-Scraper (`v1.1.0`)
+# Oranfe (`v1.1.0`)
 
 [![CI](https://github.com/lawaleladipo/omni-scraper/actions/workflows/ci.yml/badge.svg)](https://github.com/lawaleladipo/omni-scraper/actions)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-**Omni-Scraper** is an OPSEC-disciplined **Leak Intelligence, Brand Protection & OSINT Platform** for **organizations, brands, and individuals**. Built as a hardened Modular Monolith with a **Web Command Console**, **versioned REST API (`/api/v1`)**, **live Server-Sent Events (`SSE`)**, **Hybrid RAG + OWASP LLM01-guarded AI Exposure Analyst**, and **fail-closed Tor `.onion` crawler**, it works out of the box with zero paid API keys while seamlessly enriching with HIBP v3, Intelligence X, Shodan, GitHub, and Gemini/OpenAI when configured.
+**Oranfe** (*Ọ̀rànfẹ́* — named after the ancient Ilé-Ifẹ̀ Yorùbá deity of sky-fire, truth, and swift illumination) is an OPSEC-disciplined **Leak Intelligence, Brand Protection & OSINT Platform** for **organizations, brands, and individuals**. Built as a hardened Modular Monolith with a **Web Command Console**, **versioned REST API (`/api/v1`)**, **live Server-Sent Events (`SSE`)**, **Hybrid RAG + OWASP LLM01-guarded AI Exposure Analyst**, and **fail-closed Tor `.onion` crawler**, it works out of the box with zero paid API keys while seamlessly enriching with HIBP v3, Intelligence X, Shodan, GitHub, and Gemini/OpenAI when configured.
 
 ---
 
@@ -12,12 +12,12 @@
 
 ### Individuals (Self-Check & Personal Privacy)
 - **Zero-Knowledge Password Breach Verification:** Browser-side WebCrypto SHA-1 hashing transmits **only the 5-character SHA-1 prefix** to HIBP Pwned Passwords (`Add-Padding: true`) — plaintext passwords never leave your device, touch logs, or hit storage.
-- **Email, Infostealer & Footprint Correlation:** Fans out across **XposedOrNot** (free), **Hudson Rock Cavalier** (free RedLine/Lumma/Vidar infostealer logs), **HIBP v3**, **Intelligence X**, **LeakCheck**, **DeHashed** (redacted), Omni-Scraper's local dark-web/paste crawl index, **Gravatar**, and domain SPF/DMARC posture.
+- **Email, Infostealer & Footprint Correlation:** Fans out across **XposedOrNot** (free), **Hudson Rock Cavalier** (free RedLine/Lumma/Vidar infostealer logs), **HIBP v3**, **Intelligence X**, **LeakCheck**, **DeHashed** (redacted), Oranfe's local dark-web/paste crawl index, **Gravatar**, and domain SPF/DMARC posture.
 - **100% Offline E.164 Phone Intelligence:** Country, original carrier, timezone, and Mobile vs. VoIP classification with zero outbound leakage.
 - **Username Digital Footprint Discovery:** Bounded async checks across 11 developer/social platforms with explicit unverified-lead labeling.
 
 ### Organizations & Brands
-- **Bulk Staff Email Breach Auditing:** Upload CSV or paste staff rosters to identify exposed employees, top breach sources, and prioritized reset lists — protected by **DNS TXT Domain Ownership Verification** (`omni-scraper-verify=<token>`).
+- **Bulk Staff Email Breach Auditing:** Upload CSV or paste staff rosters to identify exposed employees, top breach sources, and prioritized reset lists — protected by **DNS TXT Domain Ownership Verification** (`oranfe-verify=<token>`).
 - **Domain & External Attack Surface OSINT:** Deterministic **SPF/DMARC/DKIM/CAA/MTA-STS Grader (A–F)**, **RDAP** registration age, **Certificate Transparency (`crt.sh`)** staging/admin subdomain discovery, **Wayback Machine CDX** sensitive archive hunting, passive **`urlscan.io`**, HTTP security headers + `security.txt`, and optional **GitHub Public Code Leak Search**.
 - **Brand Impersonation & Typosquatting Radar:** Generates homoglyphs, typos, TLD swaps, and phishing combosquatting domains (`brand-login`, `brand-verify`, `brand-support`) and probes live DNS `A` + `MX` records to detect **phishing-ready lookalikes**.
 - **External IP, CVE & Multi-Feed Threat Intelligence (28 Integrations):** Free **Shodan InternetDB** + automatic **CISA KEV** actively exploited CVE escalation, **Ransomware.live** leak-site monitoring, **AlienVault OTX**, **abuse.ch URLhaus & ThreatFox**, **GreyNoise Community**, **RIPEstat BGP/ASN**, **Spamhaus/SpamCop/Barracuda DNSBL**, plus optional **VirusTotal v3**, **AbuseIPDB v2**, **Censys v2**, **SecurityTrails**, and **Slack / Discord / Teams / JSON Alert Webhooks**.
@@ -35,15 +35,15 @@
 ### 1. Local Python (Web Console + API v1 + CLI)
 
 ```bash
-git clone https://github.com/lawaleladipo/omni-scraper.git
-cd omni-scraper
+git clone https://github.com/lawaleladipo/omni-scraper.git oranfe
+cd oranfe
 python3.12 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/pip install -e .
 cp .env.example .env
 
 # Launch Web Command Console & REST API v1 on http://127.0.0.1:8000
-.venv/bin/omni-scraper serve
+.venv/bin/oranfe serve
 ```
 
 ### 2. Hardened Docker Stack
@@ -60,37 +60,37 @@ docker compose --profile tor up --build -d
 
 ```bash
 # Zero-knowledge k-anonymity password check (hidden prompt)
-omni-scraper check-password
+oranfe check-password
 
 # Multi-source email breach check
-omni-scraper email-leak security@example.com --redact
+oranfe email-leak security@example.com --redact
 
 # Bulk staff email breach audit from CSV
-omni-scraper staff-audit staff_emails.csv --redact
+oranfe staff-audit staff_emails.csv --redact
 
 # Full organization domain & email-security OSINT
-omni-scraper domain-osint example.com
+oranfe domain-osint example.com
 
 # Brand typosquatting & phishing MX radar
-omni-scraper brand-radar example.com --max-candidates 40
+oranfe brand-radar example.com --max-candidates 40
 
 # External IP & CVE exposure (Shodan InternetDB free + RDAP + PTR)
-omni-scraper ip-osint 1.1.1.1
+oranfe ip-osint 1.1.1.1
 
 # 100% offline phone intelligence
-omni-scraper phone-intel +2348012345678
+oranfe phone-intel +2348012345678
 
 # Secret & Luhn-validated PII file scan + document EXIF metadata forensics
-omni-scraper pii-scan suspicious_paste.txt --redact
-omni-scraper file-meta quarterly_report.docx
+oranfe pii-scan suspicious_paste.txt --redact
+oranfe file-meta quarterly_report.docx
 
 # Multi-feed threat intelligence & infostealer lookup (IP, domain, email, SHA-256, username)
-omni-scraper threat-intel 1.1.1.1
-omni-scraper cisa-kev CVE-2024-3400 CVE-2021-44228
-omni-scraper feeds-status
+oranfe threat-intel 1.1.1.1
+oranfe cisa-kev CVE-2024-3400 CVE-2021-44228
+oranfe feeds-status
 
 # Fail-closed Tor .onion dark-web crawl
-omni-scraper crawl http://examplehiddenservice.onion --max-depth 2 --max-pages 25 --redact
+oranfe crawl http://examplehiddenservice.onion --max-depth 2 --max-pages 25 --redact
 ```
 
 ---

@@ -1,6 +1,6 @@
-# Omni-Scraper v1.0 — System Design & AI Architecture
+# Oranfe v1.0 — System Design & AI Architecture
 
-Omni-Scraper v1.0 evolves the v0.4.0 async Tor OSINT CLI into a production-ready **Modular Monolith** serving organizations, brands, and individuals via Web Console, versioned REST API (`/api/v1`), live Server-Sent Events (`SSE`), and CLI.
+Oranfe v1.0 evolves the v0.4.0 async Tor OSINT CLI into a production-ready **Modular Monolith** serving organizations, brands, and individuals via Web Console, versioned REST API (`/api/v1`), live Server-Sent Events (`SSE`), and CLI.
 
 ---
 

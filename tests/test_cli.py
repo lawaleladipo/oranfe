@@ -1,4 +1,4 @@
-from omni_scraper.cli import create_parser
+from oranfe.cli import create_parser
 
 
 def test_cli_parser_creation():

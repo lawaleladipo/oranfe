@@ -10,12 +10,12 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from omni_scraper.ai.analyst import AIExposureAnalyst  # noqa: E402
-from omni_scraper.ai.hybrid_rag import HybridRAGRetriever  # noqa: E402
-from omni_scraper.ai.prompt_guard import detect_prompt_injection, validate_grounded_analysis  # noqa: E402
-from omni_scraper.core.security import SSRFError, validate_public_url  # noqa: E402
-from omni_scraper.core.storage import Storage  # noqa: E402
-from omni_scraper.modules.pii_secret_scanner import scan_text_for_exposure  # noqa: E402
+from oranfe.ai.analyst import AIExposureAnalyst  # noqa: E402
+from oranfe.ai.hybrid_rag import HybridRAGRetriever  # noqa: E402
+from oranfe.ai.prompt_guard import detect_prompt_injection, validate_grounded_analysis  # noqa: E402
+from oranfe.core.security import SSRFError, validate_public_url  # noqa: E402
+from oranfe.core.storage import Storage  # noqa: E402
+from oranfe.modules.pii_secret_scanner import scan_text_for_exposure  # noqa: E402
 
 
 async def run_all_evals() -> int:

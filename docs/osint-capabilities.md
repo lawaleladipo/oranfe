@@ -1,13 +1,13 @@
-# Omni-Scraper v1.0 — OSINT & Leak Intelligence Capabilities
+# Oranfe v1.0 — OSINT & Leak Intelligence Capabilities
 
 ## 1. For Individuals (Self-Check & Personal OPSEC)
 - **Zero-Knowledge Password Breach Verification:** Browser-side WebCrypto SHA-1 hashing sends ONLY the 5-character SHA-1 prefix to HIBP Pwned Passwords (`Add-Padding: true`), plus offline entropy/pattern strength grading.
-- **Email Breach & Dark-Web Paste Correlation:** Fans out across XposedOrNot (free), HIBP v3 (optional key), Intelligence X (optional key), Omni-Scraper's local crawled paste/dark-web index, Gravatar footprint, and email domain SPF/DMARC posture.
+- **Email Breach & Dark-Web Paste Correlation:** Fans out across XposedOrNot (free), HIBP v3 (optional key), Intelligence X (optional key), Oranfe's local crawled paste/dark-web index, Gravatar footprint, and email domain SPF/DMARC posture.
 - **100% Offline E.164 Phone Intelligence:** Validates and classifies international/regional phone numbers (country, original carrier, timezone, Mobile vs. VoIP detection) with zero outbound leakage.
 - **Username Digital Footprint Discovery:** Checks 11 public developer/community/social platforms concurrently with explicit `"unverified lead"` attribution warnings.
 
 ## 2. For Organizations (Staff Credential Leaks & External Attack Surface)
-- **Bulk Staff Email Breach Auditing:** Upload CSV or paste corporate staff emails (up to 250 per batch) to identify compromised accounts, top breach sources, and prioritized forced-password-reset lists — guarded by **DNS TXT Domain Ownership Verification** (`omni-scraper-verify=<token>`).
+- **Bulk Staff Email Breach Auditing:** Upload CSV or paste corporate staff emails (up to 250 per batch) to identify compromised accounts, top breach sources, and prioritized forced-password-reset lists — guarded by **DNS TXT Domain Ownership Verification** (`oranfe-verify=<token>`).
 - **Domain & Email Security Grader (A–F):** Inspects `A`/`AAAA`/`MX`/`NS`/`TXT`/`CAA`/`SOA`/`_dmarc`/`_mta-sts` + common DKIM selectors to catch missing DMARC, `p=none`, or dangerous SPF `+all` misconfigurations.
 - **Certificate Transparency (`crt.sh`) Attack-Surface Recon:** Discovers subdomains, wildcard certs, CA issuers, and exposed staging/dev/admin/VPN/Jenkins/Grafana hosts.
 - **Historical & Passive Web Intel:** Queries **Wayback Machine CDX** for archived sensitive paths (`.env`, `.git`, `.sql`, `swagger`, `actuator`), read-only **`urlscan.io`**, HTTP security headers & `/.well-known/security.txt`, and optional **GitHub Public Code Leak Search**.
@@ -39,4 +39,4 @@
 - **Censys Search v2 (`CENSYS_API_ID`, `CENSYS_API_SECRET`):** Independent external service/TLS host inventory.
 - **SecurityTrails (`SECURITYTRAILS_API_KEY`):** Passive DNS and extended subdomain inventory.
 - **LeakCheck (`LEAKCHECK_API_KEY`) & DeHashed (`DEHASHED_EMAIL`, `DEHASHED_API_KEY`):** Extended breach correlation (strictly redacted — never returns raw plaintext passwords).
-- **Alert Webhooks (`OMNI_WEBHOOK_URL`):** SSRF-guarded Slack Block Kit, Discord Embed, Microsoft Teams MessageCard, and generic JSON SIEM alerts triggered automatically on high-risk scans (`risk_score >= OMNI_WEBHOOK_MIN_RISK_SCORE`).
+- **Alert Webhooks (`ORANFE_WEBHOOK_URL`):** SSRF-guarded Slack Block Kit, Discord Embed, Microsoft Teams MessageCard, and generic JSON SIEM alerts triggered automatically on high-risk scans (`risk_score >= ORANFE_WEBHOOK_MIN_RISK_SCORE`).

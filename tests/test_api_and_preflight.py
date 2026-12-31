@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
-from omni_scraper.api.app import create_app
+from oranfe.api.app import create_app
 
 
 def _make_client():
@@ -44,7 +44,7 @@ def test_preflight_security_headers_health_seo_and_error_pages():
         assert client.get("/robots.txt").status_code == 200
         assert "Sitemap:" in client.get("/robots.txt").text
         assert client.get("/sitemap.xml").status_code == 200
-        assert "Omni-Scraper" in client.get("/llms.txt").text
+        assert "Oranfe" in client.get("/llms.txt").text
         assert client.get("/privacy").status_code == 200
         assert client.get("/terms").status_code == 200
         assert client.get("/favicon.svg").status_code == 200
@@ -118,9 +118,9 @@ def test_auth_lifecycle_api_keys_and_domain_verification_gate():
             json={"domain": "example.org"},
         )
         assert chal.status_code == 201
-        assert chal.json()["data"]["verification_token"].startswith("omni-scraper-verify=")
+        assert chal.json()["data"]["verification_token"].startswith("oranfe-verify=")
 
-        with patch("omni_scraper.api.app.verify_domain_txt", return_value=(True, "Verified TXT")):
+        with patch("oranfe.api.app.verify_domain_txt", return_value=(True, "Verified TXT")):
             ver = client.post(
                 "/api/v1/domains/verify",
                 headers=headers,
@@ -181,7 +181,7 @@ def test_async_scan_idempotency_sse_export_feedback_and_tools():
         # 4. Export Markdown & CSV
         md = client.get(f"/api/v1/scans/{job_id}/export?format=markdown")
         assert md.status_code == 200
-        assert "# Omni-Scraper Exposure & OSINT Intelligence Report" in md.text
+        assert "# Oranfe Exposure & OSINT Intelligence Report" in md.text
 
         csv_out = client.get(f"/api/v1/scans/{job_id}/export?format=csv")
         assert csv_out.status_code == 200

@@ -27,13 +27,13 @@ intelx:
   base_url: "https://free.intelx.io"
   rate_limit_delay: 1.0
   max_retries: 3
-  user_agent: "OmniScraper/1.1"
+  user_agent: "Oranfe/1.1"
 
 hibp:
   api_key: ""
   base_url: "https://haveibeenpwned.com/api/v3"
   pwned_passwords_url: "https://api.pwnedpasswords.com/range"
-  user_agent: "OmniScraper/1.1"
+  user_agent: "Oranfe/1.1"
 
 shodan:
   api_key: ""
@@ -91,7 +91,7 @@ crawler:
   request_delay: 2.0
   max_response_bytes: 5242880
   redact_pii: true
-  user_agent: "OmniScraper-WebCrawler/1.1"
+  user_agent: "Oranfe-WebCrawler/1.1"
   concurrency: 4
   seeds: []
 
@@ -99,7 +99,7 @@ logging:
   level: "INFO"
   json_format: true
   format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-  file: "omni_scraper.log"
+  file: "oranfe.log"
 
 output:
   format: "json"

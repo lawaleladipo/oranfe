@@ -1,4 +1,4 @@
-from omni_scraper.modules.breach_checker import BreachChecker
+from oranfe.modules.breach_checker import BreachChecker
 from unittest.mock import Mock, patch
 
 
@@ -14,7 +14,7 @@ def test_breach_checker_headers():
     assert 'Accept' in headers
 
 
-@patch('omni_scraper.modules.breach_checker.SessionManager')
+@patch('oranfe.modules.breach_checker.SessionManager')
 def test_check_email_no_api_key(mock_session_manager):
     checker = BreachChecker()
     checker.api_key = ""  # No API key

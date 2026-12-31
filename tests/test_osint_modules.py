@@ -4,17 +4,17 @@ import struct
 import zipfile
 from unittest.mock import AsyncMock, patch
 
-from omni_scraper.core.storage import Storage
-from omni_scraper.modules.brand_radar import generate_lookalike_candidates
-from omni_scraper.modules.domain_osint import grade_email_security
-from omni_scraper.modules.identity_osint import analyze_file_metadata, analyze_phone_offline
-from omni_scraper.modules.leak_intelligence import LeakIntelligenceEngine
-from omni_scraper.modules.password_exposure import (
+from oranfe.core.storage import Storage
+from oranfe.modules.brand_radar import generate_lookalike_candidates
+from oranfe.modules.domain_osint import grade_email_security
+from oranfe.modules.identity_osint import analyze_file_metadata, analyze_phone_offline
+from oranfe.modules.leak_intelligence import LeakIntelligenceEngine
+from oranfe.modules.password_exposure import (
     PasswordExposureChecker,
     analyze_password_strength,
     sha1_hex_upper,
 )
-from omni_scraper.modules.pii_secret_scanner import luhn_valid, scan_text_for_exposure
+from oranfe.modules.pii_secret_scanner import luhn_valid, scan_text_for_exposure
 
 
 def test_k_anonymity_password_checker_only_queries_5_char_prefix():

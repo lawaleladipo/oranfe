@@ -1,4 +1,4 @@
-from omni_scraper.core.tor_manager import TorManager
+from oranfe.core.tor_manager import TorManager
 
 
 def test_tor_manager_creation():

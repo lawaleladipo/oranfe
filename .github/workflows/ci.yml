@@ -24,7 +24,7 @@ jobs:
           pip install pytest pytest-asyncio pytest-cov flake8
 
       - name: Run unit, integration & Preflight tests
-        run: pytest --cov=omni_scraper --cov-report=term-missing
+        run: pytest --cov=oranfe --cov-report=term-missing
 
       - name: Run AI, Hybrid RAG Recall@K & Prompt-Injection Evals
         run: python evals/run_evals.py

@@ -1,4 +1,4 @@
-from omni_scraper.modules.shodan_lookup import ShodanLookup
+from oranfe.modules.shodan_lookup import ShodanLookup
 
 
 def test_shodan_lookup_creation():

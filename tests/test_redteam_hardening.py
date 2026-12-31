@@ -6,9 +6,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi.testclient import TestClient
 import pytest
 
-from omni_scraper.api.app import create_app
-from omni_scraper.config.settings import config
-from omni_scraper.core.security import (
+from oranfe.api.app import create_app
+from oranfe.config.settings import config
+from oranfe.core.security import (
     SSRFError,
     create_anon_workspace_cookie,
     safe_httpx_get,
@@ -20,13 +20,13 @@ def test_redteam_cross_user_anonymous_session_isolation():
     """Visitor B MUST NOT be able to list, inspect, stream, or export Visitor A's scans."""
     app = create_app(db_path=":memory:")
     with TestClient(app) as client:
-        # Visitor A creates a scan -> gets signed HttpOnly omni_ws cookie
+        # Visitor A creates a scan -> gets signed HttpOnly oranfe_ws cookie
         res_a = client.post(
             "/api/v1/scans",
             json={"scan_type": "pii_scan", "target": "AWS=AKIAIOSFODNN7EXAMPLE"},
         )
         assert res_a.status_code == 202
-        assert "omni_ws" in res_a.cookies
+        assert "oranfe_ws" in res_a.cookies
         job_a = res_a.json()["data"]["job"]["id"]
 
         # Visitor A can see their own scan
@@ -44,7 +44,7 @@ def test_redteam_cross_user_anonymous_session_isolation():
         ws_id, cookie_val = create_anon_workspace_cookie()
         assert verify_anon_workspace_cookie(cookie_val) == ws_id
         assert verify_anon_workspace_cookie(cookie_val + "tampered") is None
-        client.cookies.set("omni_ws", cookie_val + "tampered")
+        client.cookies.set("oranfe_ws", cookie_val + "tampered")
         assert client.get(f"/api/v1/scans/{job_a}").status_code == 404
 
 

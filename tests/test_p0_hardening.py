@@ -4,8 +4,8 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from omni_scraper.api import app as app_module
-from omni_scraper.api.app import create_app
+from oranfe.api import app as app_module
+from oranfe.api.app import create_app
 
 
 def _client():

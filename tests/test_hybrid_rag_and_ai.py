@@ -2,14 +2,14 @@ import asyncio
 import json
 from pathlib import Path
 
-from omni_scraper.ai.analyst import AIExposureAnalyst, choose_model_tier
-from omni_scraper.ai.hybrid_rag import HybridRAGRetriever
-from omni_scraper.ai.prompt_guard import (
+from oranfe.ai.analyst import AIExposureAnalyst, choose_model_tier
+from oranfe.ai.hybrid_rag import HybridRAGRetriever
+from oranfe.ai.prompt_guard import (
     detect_prompt_injection,
     validate_grounded_analysis,
     wrap_untrusted_evidence,
 )
-from omni_scraper.core.storage import Storage
+from oranfe.core.storage import Storage
 
 
 def test_hybrid_rag_recall_at_3_exceeds_gate():

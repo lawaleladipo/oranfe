@@ -1,13 +1,14 @@
 # PROGRESS.md — Shift Notes
 
-## Current Release: `v1.1.0` (Verified)
+## Current Release: `Oranfe v1.1.0` (Verified)
 
 ### Completed & Verified (`./scripts/check_all.sh`)
-- **28 OSINT & Threat-Intel Integrations** (`16` free zero-key feeds active out of the box + `12` optional keyed enterprise feeds & webhook alerting):
-  - *Added in v1.1.0:* **Hudson Rock Cavalier** (infostealers), **CISA KEV** (active CVE exploit escalation), **Ransomware.live** (extortion leak-site monitor), **AlienVault OTX**, **abuse.ch URLhaus & ThreatFox**, **GreyNoise Community**, **RIPEstat BGP/ASN**, **Passive DNSBL** (Spamhaus/SpamCop/Barracuda), **VirusTotal v3**, **AbuseIPDB v2**, **Censys Search v2**, **SecurityTrails**, **LeakCheck**, **DeHashed** (redacted counts only), and **SSRF-guarded Slack/Discord/Teams/JSON Alert Webhooks**.
+- **Platform Rename (`Omni-Scraper` -> `Oranfe` / `Ọ̀rànfẹ́`):** Full package migration (`src/oranfe/`), custom Sky-Fire Lightning Shield SVG logo & OG card, celestial amber-obsidian UI polish, `ORANFE_*` env vars, `oranfe_ws` cookie, `oranfe_live_` API keys, and `_oranfe-verify` DNS TXT challenges — with full backward compatibility for `OMNI_*`, `omni_ws`, `omni_live_`, `_omni-verify`, and `omni-scraper` CLI alias.
+- **Security Hardening:** Role-escalation guard on API keys (`org_admin`-only), IP-scoped rate limiting, production OpenAPI/docs disabled, `Cache-Control: no-store` on `/api/*`, Turnstile malformed sitekey rejection & hostname normalization, sandbox-safe DNS resolver fallback, and hardened Vercel ASGI path restoration.
+- **28 OSINT & Threat-Intel Integrations** (`16` free zero-key feeds active out of the box + `12` optional keyed enterprise feeds & SSRF-safe Slack/Discord/Teams/JSON alert webhooks).
 - **Secret Hygiene Scan:** Passed.
 - **Flake8 Static Lint:** Passed (`src/`, `tests/`, `evals/`).
-- **Pytest Suite:** `42/42` passed in `2.23s`.
+- **Pytest Suite:** `61/61` passed in `3.02s`.
 - **AI & Security Eval Suite (`evals/run_evals.py`):**
   - Hybrid RAG `Recall@3`: `18/18` (`100.0%`, gate `>= 90%`)
   - OWASP LLM01 Prompt-Injection & Citation Faithfulness: `3/3`

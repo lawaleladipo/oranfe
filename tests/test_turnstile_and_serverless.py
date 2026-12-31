@@ -2,9 +2,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.testclient import TestClient
 
-from omni_scraper.api.app import create_app
-from omni_scraper.config.settings import config
-from omni_scraper.core.turnstile import get_expected_hostnames, verify_turnstile_token
+from oranfe.api.app import create_app
+from oranfe.config.settings import config
+from oranfe.core.turnstile import get_expected_hostnames, verify_turnstile_token
 
 
 def test_turnstile_production_strips_localhost_from_hostnames(monkeypatch):
@@ -21,7 +21,7 @@ def test_turnstile_production_strips_localhost_from_hostnames(monkeypatch):
 
 
 def test_turnstile_public_sitekey_blocks_multiline_secret_leak(monkeypatch):
-    from omni_scraper.core.turnstile import get_public_sitekey
+    from oranfe.core.turnstile import get_public_sitekey
 
     monkeypatch.setitem(
         config.config["turnstile"],
@@ -119,15 +119,23 @@ def test_vercel_asgi_path_restore_handles_root_api_static_and_query_params():
 
     wrapped = VercelPathRestoreASGI(create_app(db_path=":memory:"))
     with TestClient(wrapped) as client:
-        # 1. Bare /api/index maps cleanly to home HTML (fixes 404 screenshot!)
+        # 1. Bare /api/index and /api/index/ map cleanly to home HTML
         bare = client.get("/api/index")
         assert bare.status_code == 200
         assert "Know what leaked before attackers do." in bare.text
 
+        bare_slash = client.get("/api/index/")
+        assert bare_slash.status_code == 200
+        assert "Oranfe" in bare_slash.text
+
+        prefixed = client.get("/api/index/api/health")
+        assert prefixed.status_code == 200
+        assert prefixed.json()["ok"] is True
+
         # 2. Rewritten root /
         root = client.get("/api/index?__omni_path=/")
         assert root.status_code == 200
-        assert "Omni-Scraper" in root.text
+        assert "Oranfe" in root.text
 
         # 3. Rewritten API route
         health = client.get("/api/index?__omni_path=/api/health")

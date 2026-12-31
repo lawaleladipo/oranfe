@@ -3,14 +3,14 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
-from omni_scraper.api.app import create_app
-from omni_scraper.modules.alert_webhooks import (
+from oranfe.api.app import create_app
+from oranfe.modules.alert_webhooks import (
     AlertWebhookDispatcher,
     build_webhook_payload,
     detect_webhook_format,
 )
-from omni_scraper.modules.infra_osint import InfraOSINTCollector
-from omni_scraper.modules.threat_feeds import ThreatFeedsEngine, detect_indicator_type
+from oranfe.modules.infra_osint import InfraOSINTCollector
+from oranfe.modules.threat_feeds import ThreatFeedsEngine, detect_indicator_type
 
 
 def test_detect_indicator_type():

@@ -2,9 +2,9 @@ import asyncio
 from unittest.mock import patch
 import pytest
 
-from omni_scraper.core.tor_manager import TorConnectionError, TorManager
-from omni_scraper.modules.async_web_crawler import AsyncWebCrawler
-from omni_scraper.utils.helpers import (
+from oranfe.core.tor_manager import TorConnectionError, TorManager
+from oranfe.modules.async_web_crawler import AsyncWebCrawler
+from oranfe.utils.helpers import (
     extract_emails,
     extract_leaks,
     is_onion,

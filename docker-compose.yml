@@ -1,9 +1,9 @@
 services:
-  omni-scraper:
+  oranfe:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: omni-scraper
+    container_name: oranfe
     restart: unless-stopped
     # Bind strictly to localhost; put behind TLS reverse proxy in production
     ports:
@@ -12,13 +12,13 @@ services:
       - path: .env
         required: false
     environment:
-      OMNI_ENV: production
-      OMNI_DATABASE_PATH: /app/data/omni_scraper.db
+      ORANFE_ENV: production
+      ORANFE_DATABASE_PATH: /app/data/omni_scraper.db
       TOR_HOST: tor
       TOR_SOCKS_PORT: "9050"
       TOR_CONTROL_PORT: "9051"
     networks:
-      - omni_net
+      - oranfe_net
     volumes:
       - omni_data:/app/data
       - ./config:/app/config:ro
@@ -44,7 +44,7 @@ services:
     profiles: ["tor"]
     restart: unless-stopped
     networks:
-      - omni_net
+      - oranfe_net
     cap_drop:
       - ALL
     security_opt:
@@ -58,7 +58,7 @@ services:
         max-file: "2"
 
 networks:
-  omni_net:
+  oranfe_net:
     driver: bridge
 
 volumes:

@@ -1,13 +1,13 @@
 import asyncio
 import pytest
 
-from omni_scraper.core.resilience import (
+from oranfe.core.resilience import (
     CircuitBreaker,
     CircuitOpenError,
     SingleFlightCache,
     TokenBucketRateLimiter,
 )
-from omni_scraper.core.security import (
+from oranfe.core.security import (
     SSRFError,
     create_access_token,
     generate_api_key,
@@ -20,7 +20,7 @@ from omni_scraper.core.security import (
     verify_access_token,
     verify_password,
 )
-from omni_scraper.core.storage import Storage
+from oranfe.core.storage import Storage
 
 
 def test_ssrf_blocks_private_loopback_and_cloud_metadata():
@@ -63,7 +63,7 @@ def test_scrypt_password_hashing_and_signed_tokens():
     assert verify_access_token(token + "tampered") is None
 
     raw, prefix, digest = generate_api_key()
-    assert raw.startswith("omni_live_")
+    assert raw.startswith("oranfe_live_")
     assert prefix == raw[:16]
     assert hash_api_key(raw) == digest
 

@@ -1,4 +1,4 @@
-from omni_scraper.core.session_manager import SessionManager
+from oranfe.core.session_manager import SessionManager
 
 
 def test_session_manager_creation():

@@ -15,7 +15,7 @@ Link to issue (if any): #123
 ### Testing
 - [ ] Added tests
 - [ ] Ran `pytest`
-- [ ] Manual test (e.g., `omni-scraper crawl`)
+- [ ] Manual test (e.g., `oranfe crawl`)
 
 ### Checklist
 - [ ] Code reviewed for security
