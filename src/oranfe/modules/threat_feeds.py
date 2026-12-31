@@ -186,7 +186,8 @@ class ThreatFeedsEngine:
         self.circuits = circuits or CircuitBreakerRegistry()
         self.timeout = float(config.get("resilience.http_timeout_seconds", 12))
 
-        self.vt_key = config.get("feeds.virustotal_api_key", "")
+        # Google Threat Intelligence uses the same v3 API; a GTI key can be supplied via GTI_API_KEY.
+        self.vt_key = config.get("feeds.virustotal_api_key", "") or config.get("feeds.gti_api_key", "")
         self.abuseipdb_key = config.get("feeds.abuseipdb_api_key", "")
         self.otx_key = config.get("feeds.otx_api_key", "")
         self.greynoise_key = config.get("feeds.greynoise_api_key", "")
@@ -462,8 +463,9 @@ class ThreatFeedsEngine:
                             f"{tp_prefix}Hudson Rock's free domain API only returns aggregate counts, stealer "
                             "families, compromised portals, and third-party websites — individual victim email "
                             "addresses are withheld on the free tier. Oranfe also runs ProxyNova COMB and passive "
-                            "public email checks below; to verify your full staff roster, run Tool 03 (Staff email "
-                            "audit) or configure DEHASHED_EMAIL/API_KEY, INTELX_API_KEY, or LEAKCHECK_API_KEY."
+                            "public email checks below. To name the compromised people, configure HIBP_API_KEY "
+                            "(domain verified in HIBP), DEHASHED_API_KEY or LEAKCHECK_API_KEY; names and emails "
+                            "show in full once the domain is verified with a DNS TXT record (Tool 03)."
                         )
 
                     return {
@@ -1359,7 +1361,21 @@ class ThreatFeedsEngine:
                     mal = int(stats.get("malicious", 0) or 0)
                     susp = int(stats.get("suspicious", 0) or 0)
                     gui_map = {"ip": "ip-address", "domain": "domain", "sha256": "file"}
+                    gti = attrs.get("gti_assessment") or {}
+                    gti_out: Dict[str, Any] = {}
+                    if isinstance(gti, dict) and gti:
+                        verdict = (gti.get("verdict") or {}).get("value") if isinstance(gti.get("verdict"), dict) else gti.get("verdict")
+                        severity = (gti.get("severity") or {}).get("value") if isinstance(gti.get("severity"), dict) else gti.get("severity")
+                        score = (gti.get("threat_score") or {}).get("value") if isinstance(gti.get("threat_score"), dict) else gti.get("threat_score")
+                        gti_out = {
+                            "verdict": str(verdict or "").replace("VERDICT_", "").lower(),
+                            "severity": str(severity or "").replace("SEVERITY_", "").lower(),
+                            "threat_score": score if isinstance(score, (int, float)) else None,
+                            "description": str(gti.get("description") or "")[:300],
+                        }
                     return {
+                        "gti": gti_out,
+                        "categories": sorted({str(v) for v in (attrs.get("categories") or {}).values()})[:8],
                         "provider": "virustotal",
                         "status": "malicious" if mal > 0 else "suspicious" if susp > 0 else "clean",
                         "malicious": mal,
@@ -1919,6 +1935,29 @@ class ThreatFeedsEngine:
                     "source_url": vt_data.get("source_url"),
                     "confidence": "verified",
                     "evidence": vt_data,
+                }
+            )
+
+        gti_data = vt_data.get("gti") or {}
+        gti_verdict = str(gti_data.get("verdict") or "")
+        if gti_verdict in ("malicious", "suspicious"):
+            gscore = gti_data.get("threat_score")
+            findings.append(
+                {
+                    "collector": "google_threat_intelligence",
+                    "category": "malware_ioc",
+                    "severity": (
+                        "critical"
+                        if gti_verdict == "malicious" and isinstance(gscore, (int, float)) and gscore >= 80
+                        else "high" if gti_verdict == "malicious" else "medium"
+                    ),
+                    "title": f"Google Threat Intelligence Verdict for {display}: {gti_verdict.title()}"
+                    + (f" (threat score {gscore})" if gscore is not None else ""),
+                    "entity_type": detected,
+                    "normalized_value": display,
+                    "source_url": vt_data.get("source_url"),
+                    "confidence": "verified",
+                    "evidence": gti_data,
                 }
             )
 

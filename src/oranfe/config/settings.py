@@ -151,6 +151,7 @@ class Config:
         # Additional OSINT & Threat Intelligence Feed overrides
         feed_env_map = {
             "virustotal_api_key": "VIRUSTOTAL_API_KEY",
+            "gti_api_key": "GTI_API_KEY",
             "abuseipdb_api_key": "ABUSEIPDB_API_KEY",
             "otx_api_key": "OTX_API_KEY",
             "greynoise_api_key": "GREYNOISE_API_KEY",
@@ -330,7 +331,9 @@ class Config:
             ),
             "brave_search_people_api": bool(self.get("feeds.brave_search_api_key")),
             "shodan_full_api": bool(self.get("shodan.api_key")),
-            "virustotal_v3_api": bool(self.get("feeds.virustotal_api_key")),
+            "virustotal_v3_api": bool(
+                self.get("feeds.virustotal_api_key") or self.get("feeds.gti_api_key")
+            ),
             "abuseipdb_v2_api": bool(self.get("feeds.abuseipdb_api_key")),
             "censys_v2_api": bool(
                 self.get("feeds.censys_api_id") and self.get("feeds.censys_api_secret")

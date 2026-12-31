@@ -228,6 +228,8 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--ember); out
 .finding summary { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; min-height: 44px; padding: 12px 0; cursor: pointer; list-style: none; }
 .finding summary::-webkit-details-marker { display: none; }
 .finding summary:hover .f-title { color: var(--ember); }
+.f-people { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.f-people li { overflow-wrap: anywhere; }
 .f-title { font-weight: 500; transition: color 0.15s; overflow-wrap: anywhere; }
 .f-src { font: 0.75rem var(--mono); color: var(--muted); white-space: nowrap; }
 .f-body { padding: 0 0 16px; display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; font-size: 0.9rem; }

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from ..ai.analyst import AIExposureAnalyst, compute_deterministic_risk
 from ..ai.hybrid_rag import HybridRAGRetriever
@@ -108,7 +108,7 @@ class OSINTOrchestrator:
                 if scan_type == "individual":
                     summary, raw_findings = await self._run_individual(job_id, target, options, redact)
                 elif scan_type == "organization":
-                    summary, raw_findings = await self._run_organization(job_id, target, options, redact)
+                    summary, raw_findings = await self._run_organization(job_id, target, options, redact, org_id)
                 elif scan_type == "brand":
                     summary, raw_findings = await self._run_brand(job_id, target, options)
                 elif scan_type == "staff_audit":
@@ -284,9 +284,14 @@ class OSINTOrchestrator:
         return summary, findings
 
     async def _run_organization(
-        self, job_id: str, target: str, options: Dict[str, Any], redact: bool
+        self, job_id: str, target: str, options: Dict[str, Any], redact: bool, org_id: Optional[str] = None
     ) -> tuple[Dict[str, Any], List[Dict[str, Any]]]:
         clean = validate_domain(target)
+        # Names/emails from breach sources are only shown in full once the domain is proven to be the user's.
+        try:
+            reveal = bool(org_id) and bool(self.storage.is_domain_verified(org_id, clean))
+        except Exception:
+            reveal = False
         self._emit(job_id, "collector_started", {"collector": "domain_osint"})
         self._emit(job_id, "collector_started", {"collector": "threat_feeds_domain"})
         if options.get("include_brand_radar", True):
@@ -314,6 +319,7 @@ class OSINTOrchestrator:
         staff_leak_res = await self.leak_engine.check_domain_staff_exposure(
             clean,
             redact=redact,
+            reveal=reveal,
             seed_emails=seed_blobs,
             hudson_rock_email_fn=self.threat_feeds.query_hudson_rock,
         )

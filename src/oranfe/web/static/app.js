@@ -514,9 +514,18 @@
     add("Compromised names", ev.compromised_names);
     add("Affected staff emails", ev.sample_staff_emails, true);
     add("Usernames", ev.usernames, true);
-    add("Discovered staff", ev.staff_directory);
-    add("Email format", ev.email_pattern, true);
-    add("Public emails checked", ev.public_emails_checked, true);
+    if (Array.isArray(ev.compromised_identities) && ev.compromised_identities.length) {
+      const items = ev.compromised_identities.map((p) => {
+        const name = p.name ? `${esc(p.name)} · ` : "";
+        const on = (p.compromised_on || []).length ? ` — compromised on: ${esc(p.compromised_on.join(", "))}` : "";
+        const sites = (p.websites || []).length ? ` — sites: ${esc(p.websites.join(", "))}` : "";
+        return `<li>${name}<code>${esc(p.email)}</code>${on}${sites}</li>`;
+      });
+      rows.push(`<dt>Compromised accounts</dt><dd><ul class="f-people">${items.join("")}</ul></dd>`);
+    }
+    add("Identified via", ev.identity_sources);
+    add("Visibility", ev.visibility_note);
+    add("Staff checked", ev.staff_checked_count);
     add("Discovery sources", ev.discovery_sources, true);
     if (ev.password_records_count) {
       add("Password records", `${Number(ev.password_records_count).toLocaleString()} credential record(s) (redacted)`, true);
@@ -602,6 +611,12 @@
     add("DMARC", ev.dmarc, true);
     add("Threat tags", ev.tags, true);
     add("Threat pulses", ev.pulses);
+    add("GTI verdict", ev.verdict, true);
+    if (ev.threat_score !== undefined && ev.threat_score !== null && ev.threat_score !== "") {
+      add("GTI threat score", `${ev.threat_score}/100`, true);
+    }
+    add("GTI summary", ev.description);
+    add("Categories", ev.categories);
     add("Open ports", ev.ports, true);
     add("CVEs", ev.vulns || ev.cves, true);
     add("Lookalikes", ev.lookalikes);

@@ -16,6 +16,7 @@ from ..core.security import safe_httpx_get
 from ..core.storage import Storage
 from ..utils.logger import setup_logger
 from .breach_checker import BreachChecker
+from .domain_identities import PROVIDER_LABELS, DomainIdentityCollector, present_identities
 from .identity_osint import analyze_phone_offline
 from .koboguard_bridge import KoboGuardReputationClient
 from .people_osint import PeopleAndStaffOSINT
@@ -115,6 +116,7 @@ class LeakIntelligenceEngine:
         self.twilio_token = config.get("feeds.twilio_auth_token", "")
         self.koboguard_rep = KoboGuardReputationClient(cache=self.cache, circuits=self.circuits)
         self.people_osint = PeopleAndStaffOSINT(cache=self.cache, circuits=self.circuits)
+        self.domain_identities = DomainIdentityCollector(cache=self.cache, circuits=self.circuits)
 
     async def _query_leakcheck_public(self, email: str) -> Dict[str, Any]:
         """Free zero-key LeakCheck Public API (returns breach source names + exposed field types, zero plaintext passwords)."""
@@ -1194,9 +1196,12 @@ class LeakIntelligenceEngine:
         redact: bool = True,
         seed_emails: Optional[List[str]] = None,
         hudson_rock_email_fn: Optional[Any] = None,
+        reveal: bool = False,
     ) -> Dict[str, Any]:
         """
-        Domain-level staff email & password exposure correlation (strictly redacted — never raw passwords):
+        Domain-level staff email & password exposure correlation (strictly redacted — never raw passwords).
+        `reveal` shows full emails/names for breach-sourced accounts; set it only once the caller has proven
+        ownership of the domain (DNS TXT). Only compromised people are ever listed, never the whole roster.
         1. XposedOrNot domain breach records (exposed data classes & password risk).
         2. ProxyNova COMB 3.2B breach corpus search for `@<domain>` leaked emails & credential counts.
         3. Passive public `@<domain>` email discovery (website + PGP + DNS/RDAP) verified against Hudson Rock & XposedOrNot.
@@ -1204,16 +1209,16 @@ class LeakIntelligenceEngine:
         5. Optional Intelligence X domain paste/dark-web lookup (`INTELX_API_KEY`).
         """
         clean = (domain or "").strip().lower().rstrip(".")
-        xon_dom, intelx_res, comb_res, staff_dir = await asyncio.gather(
+        xon_dom, intelx_res, comb_res, staff_dir, ident_res = await asyncio.gather(
             self._query_xposedornot_domain(clean),
             self._query_intelx(clean),
             self._query_proxynova_comb(f"@{clean}", domain=clean, redact=redact),
             self.people_osint.discover_staff(clean, seed_blobs=seed_emails),
+            self.domain_identities.collect(clean),
         )
         discovered_emails: List[str] = list(staff_dir.get("emails") or [])[:12]
         discovered_people: List[Dict[str, Any]] = list(staff_dir.get("people") or [])[:25]
         candidate_email_map: Dict[str, Dict[str, Any]] = dict(staff_dir.get("candidate_email_map") or {})
-        email_pattern: str = str(staff_dir.get("email_pattern") or "")
         discovery_sources: List[str] = list(staff_dir.get("sources_queried") or [])
         configured_people_apis: List[str] = list(staff_dir.get("configured_people_apis") or [])
         person_by_email: Dict[str, Dict[str, Any]] = {
@@ -1259,6 +1264,45 @@ class LeakIntelligenceEngine:
                 }
             )
 
+        # Named accounts from keyed breach sources (HIBP domain search, DeHashed, LeakCheck). Only people who
+        # actually appear in breach data are listed. Masked until the caller has verified the domain.
+        domain_identities = list(ident_res.get("identities") or [])
+        if domain_identities:
+            shown = present_identities(domain_identities, reveal=reveal)
+            providers_used = sorted({p for i in domain_identities for p in i.get("providers", [])})
+            provider_names = [PROVIDER_LABELS.get(p, p) for p in providers_used]
+            any_pw = any(i.get("has_password") for i in domain_identities)
+            findings.append(
+                {
+                    "collector": "domain_identity_sources",
+                    "category": "breach",
+                    "severity": "critical",
+                    "title": (
+                        f"{len(domain_identities)} Compromised '@{clean}' Account(s) Identified in Breach Data "
+                        f"({', '.join(provider_names)})"
+                    ),
+                    "entity_type": "domain",
+                    "normalized_value": clean,
+                    "confidence": "verified",
+                    "evidence": {
+                        "compromised_identities": shown[:50],
+                        "identity_sources": provider_names,
+                        "visibility": "full" if reveal else "masked",
+                        "visibility_note": (
+                            ""
+                            if reveal
+                            else f"Names and emails are masked because ownership of '{clean}' is not verified. "
+                            "Verify it with a DNS TXT record (Tool 03) to see them in full."
+                        ),
+                        "password_risk": "plaintext_or_hash_present" if any_pw else "unknown",
+                        "password_guidance": (
+                            "Passwords are never displayed. Force IdP password resets and revoke active sessions "
+                            "for every listed account, and let staff verify passwords privately via Tool 01."
+                        ),
+                    },
+                }
+            )
+
         # Verify discovered public @<domain> emails + pattern-derived emails from named employees
         # against Hudson Rock (search-by-email), LeakCheck Public (free), and XposedOrNot.
         # Pattern-derived candidates are ONLY surfaced if a breach/infostealer feed confirms a real hit.
@@ -1299,7 +1343,7 @@ class LeakIntelligenceEngine:
                     label = f"{full_name} ({role})" if (full_name and role) else full_name
                     return {
                         "name_label": label,
-                        "email": mask_sensitive(addr, "email") if redact else addr,
+                        "email": mask_sensitive(addr, "email") if (redact and not reveal) else addr,
                         "breaches": breaches[:12],
                         "exposed_data": exposed_fields[:10],
                         "stealer_records": int(hr_hit.get("stealer_records", 0) or 0),
@@ -1358,9 +1402,9 @@ class LeakIntelligenceEngine:
                         "exposed_data": comp_fields[:12],
                         "urls": comp_urls[:12],
                         "affected_machines": comp_machines,
-                        "staff_directory": staff_directory_labels[:15],
-                        "email_pattern": email_pattern,
-                        "public_emails_checked": discovered_emails,
+                        # Only the compromised people are listed. The rest of the discovered roster is
+                        # deliberately not shown or stored.
+                        "staff_checked_count": len(emails_to_verify),
                         "discovery_sources": discovery_sources,
                     },
                 }
@@ -1384,16 +1428,15 @@ class LeakIntelligenceEngine:
                     "category": "identity_intel",
                     "severity": "info",
                     "title": (
-                        f"Discovered {len(staff_directory_labels)} Staff Profile(s) & {len(discovered_emails)} "
-                        f"Public '@{clean}' Email(s) — 0 Compromised in Free Feeds"
+                        f"Checked {len(discovered_emails)} Public '@{clean}' Email(s) Across "
+                        f"{len(staff_directory_labels)} Discovered Staff Profile(s) — None Compromised in Free Feeds"
                     ),
                     "entity_type": "domain",
                     "normalized_value": clean,
                     "confidence": "verified",
                     "evidence": {
-                        "staff_directory": staff_directory_labels[:20],
-                        "email_pattern": email_pattern,
-                        "public_emails_checked": discovered_emails,
+                        # Counts only: nobody who is not compromised is named.
+                        "staff_checked_count": len(emails_to_verify),
                         "discovery_sources": discovery_sources,
                         "pivot_links": staff_pivots,
                         "details": (
@@ -1502,10 +1545,12 @@ class LeakIntelligenceEngine:
             "exposed": any(f.get("severity") != "info" for f in findings),
             "domain_breach_count": len(xon_dom.get("breaches") or []),
             "comb_staff_leak_hits": int(comb_res.get("total_records", 0) or 0),
-            "staff_directory": discovered_people,
-            "email_pattern": email_pattern,
-            "public_emails_discovered": discovered_emails,
+            # Counts only. The roster itself is not returned, so it is not stored in scan history or exports.
+            "staff_profiles_discovered": len(discovered_people),
+            "public_emails_discovered_count": len(discovered_emails),
             "public_emails_compromised": len(verified_compromised),
+            "domain_identities_found": len(domain_identities),
+            "identity_sources": ident_res.get("sources") or {},
             "local_staff_leak_hits": len(local_staff_hits),
             "providers": {
                 "xposedornot_domain": xon_dom.get("status"),

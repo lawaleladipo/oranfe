@@ -703,6 +703,11 @@ def test_proxynova_comb_and_passive_public_email_discovery_list_emails_without_p
     assert pub_finding["evidence"]["sample_staff_emails"] == ["ad***@cybercorp.ng"]
     assert "CorpLeak2025 (2025-01)" in pub_finding["evidence"]["breaches"]
     assert "https://sso.cybercorp.ng/login" in pub_finding["evidence"]["urls"]
+    # Only the compromised person is listed: the rest of the roster is neither shown nor stored.
+    for key in ("staff_directory", "public_emails_checked", "email_pattern"):
+        assert key not in pub_finding["evidence"]
+        assert key not in res
+    assert "info@cybercorp.ng" not in blob
 
 
 def test_people_osint_extracts_names_and_emails_from_html_pgp_hunter_tomba_and_brave():

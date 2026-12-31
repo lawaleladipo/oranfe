@@ -116,6 +116,22 @@ def test_threat_feeds_domain_enrichment_normalizes_all_findings():
         assert any(f["category"] == "infostealer" and f["severity"] == "critical" for f in res["findings"])
 
 
+def test_google_threat_intelligence_verdict_becomes_a_finding():
+    engine = ThreatFeedsEngine()
+    vt = {
+        "provider": "virustotal",
+        "status": "clean",
+        "malicious": 0,
+        "suspicious": 0,
+        "source_url": "https://www.virustotal.com/",
+        "gti": {"verdict": "malicious", "severity": "high", "threat_score": 85, "description": "Phishing infra"},
+    }
+    with patch.object(engine, "query_virustotal", new=AsyncMock(return_value=vt)):
+        res = asyncio.run(engine.enrich_indicator("example.com", kind="domain"))
+    gti = [f for f in res["findings"] if f["collector"] == "google_threat_intelligence"]
+    assert len(gti) == 1 and gti[0]["severity"] == "critical"
+
+
 def test_infra_osint_escalates_shodan_cve_via_cisa_kev():
     feeds = ThreatFeedsEngine()
     infra = InfraOSINTCollector(threat_feeds=feeds)
