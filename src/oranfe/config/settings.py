@@ -95,6 +95,14 @@ class Config:
                 o.strip() for o in origins_env.split(",") if o.strip()
             ]
 
+        # Public base URL for canonical/OpenGraph/sitemap links. Taken from config or the host's own
+        # environment, never from request headers (a spoofed Host header must not reach cached pages).
+        public_url = os.getenv("ORANFE_PUBLIC_URL", "").strip()
+        if not public_url:
+            vercel_host = os.getenv("VERCEL_PROJECT_PRODUCTION_URL", "").strip()
+            public_url = f"https://{vercel_host}" if vercel_host else ""
+        self.config["platform"]["public_url"] = public_url.rstrip("/")
+
         # Resilience overrides
         if os.getenv("ORANFE_RATE_LIMIT_RPS"):
             self.config["resilience"]["rate_limit_rps"] = float(

@@ -3,19 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Oranfe — Leak Intelligence, Brand Protection &amp; OSINT Platform</title>
-  <meta name="description" content="Authorized defensive OSINT, zero-knowledge password breach verification, staff credential leak auditing, infostealer detection, brand typosquatting radar, PII/secret forensics, and Hybrid RAG AI remediation.">
-  <link rel="canonical" href="/">
-  <meta property="og:title" content="Oranfe — Know What Leaked Before Attackers Do">
-  <meta property="og:description" content="Check leaked emails, staff credentials, k-anonymity passwords, infostealer compromises, brand impersonation domains, and attack-surface CVEs across 28 OSINT feeds.">
+  <title>Oranfe — Know what leaked before attackers do</title>
+  <meta name="description" content="Check emails, domains, IPs, passwords and files for breaches, infostealer logs, lookalike domains and exposed secrets. Passwords never leave your browser.">
+  <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <link rel="canonical" href="%%ORIGIN%%/">
+  <meta property="og:title" content="Oranfe — Know what leaked before attackers do">
+  <meta property="og:description" content="Leak intelligence for people, brands and organisations. Private password checks, breach lookups, lookalike-domain radar.">
   <meta property="og:type" content="website">
-  <meta property="og:image" content="/static/og-image.svg?v=1.1">
+  <meta property="og:url" content="%%ORIGIN%%/">
+  <meta property="og:image" content="%%ORIGIN%%/static/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Oranfe — Leak Intelligence &amp; OSINT Platform">
-  <meta name="twitter:description" content="OPSEC-disciplined OSINT and leak intelligence for organizations, brands, and individuals.">
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1.1">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="stylesheet" href="/static/styles.css?v=1.1">
+  <script src="/static/theme.js?v=2"></script>
+  <link rel="stylesheet" href="/static/styles.css?v=2">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -23,235 +27,220 @@
     "name": "Oranfe",
     "alternateName": "Ọ̀rànfẹ́",
     "applicationCategory": "SecurityApplication",
-    "operatingSystem": "Cross-Platform",
+    "operatingSystem": "Any",
     "softwareVersion": "1.1.0",
-    "description": "OPSEC-disciplined Leak Intelligence, Brand Protection & 28-Feed OSINT Platform with Zero-Knowledge k-Anonymity Password Checking, Staff Breach Auditing, and Grounded AI Remediation."
+    "description": "Leak intelligence and exposure monitoring with private k-anonymity password checks."
   }
   </script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <img src="/static/logo.svg?v=1.1" alt="Oranfe Logo" class="brand-logo" width="34" height="34">
-      <div>
-        <div class="brand-name">Oranfe <span class="badge badge-info">v1.1</span></div>
-        <div class="brand-sub">ọ̀rànfẹ́ · leak intelligence</div>
-      </div>
-    </div>
-    <div class="topbar-actions">
-      <span id="health-pill" class="status-pill"><span class="status-dot"></span><span>Checking…</span></span>
-      <button id="theme-toggle" class="btn btn-ghost" type="button" aria-label="Toggle color theme">Theme</button>
-      <a href="/privacy" class="nav-link">Privacy</a>
-      <a href="/terms" class="nav-link">Ethical Use</a>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="bar">
+    <a class="brand" href="/" aria-label="Oranfe home">
+      <img src="/static/logo.svg?v=2" alt="" width="28" height="28">
+      <span>Oranfe</span>
+    </a>
+    <div class="bar-end">
+      <span id="health-pill" class="status" role="status"><span class="status-dot"></span><span class="status-text">Checking…</span></span>
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle light and dark theme">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18" /><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg>
+      </button>
     </div>
   </header>
 
-  <main class="container">
-    <!-- HERO & UNIVERSAL OSINT OMNIBAR -->
-    <section class="hero-center">
-      <div class="hero-eyebrow">
-        <span class="status-dot"></span>
-        <span>Free to use · Passwords never leave your browser</span>
-      </div>
+  <main id="main" class="wrap">
+    <section class="hero">
       <h1>Know what leaked before attackers do.</h1>
-      <p>
-        Check emails, domains, IPs and passwords against breach, infostealer and threat-intel feeds — in seconds.
-      </p>
+      <p class="lede">Check an email, domain, IP, phone number, hash or username. Oranfe works out what it is.</p>
 
-      <form id="form-omnibar" class="omnibar-wrap">
-        <input
-          type="text"
-          id="omnibar-input"
-          class="omnibar-input"
-          placeholder="Email, domain, IP or username…"
+      <form id="form-omnibar" class="omni" role="search">
+        <input type="text" id="omnibar-input" class="omni-input"
+          placeholder="Email, domain, IP or username"
           aria-label="Email, domain, IP, phone, SHA-256 hash or username to scan"
-          autocomplete="off"
-          required
-        >
-        <span id="omnibar-type" class="omnibar-tag">AUTO</span>
-        <button type="submit" class="btn btn-primary">Run Scan &nearr;</button>
+          autocomplete="off" autocapitalize="off" spellcheck="false" required>
+        <span id="omnibar-type" class="tag" aria-hidden="true">AUTO</span>
+        <button type="submit" class="btn btn-primary">Scan</button>
       </form>
 
-      <!-- CLOUDFLARE TURNSTILE BAR (AUTO-SHOWS ABOVE THE FOLD WHEN CONFIGURED) -->
-      <div id="turnstile-bar" class="card hidden" style="max-width: 760px; margin: 0 auto 16px; padding: 12px 18px; text-align: left;">
-        <div class="row-between">
-          <div>
-            <strong style="font-size: 0.88rem;">Human Verification (Cloudflare Turnstile)</strong>
-            <div id="turnstile-status" class="small muted">Complete verification to enable OSINT scans.</div>
-          </div>
-          <div id="oranfe-turnstile-widget"></div>
+      <div id="turnstile-bar" class="verify hidden">
+        <span id="turnstile-status" class="muted small">Complete the check to enable scans.</span>
+        <div id="oranfe-turnstile-widget"></div>
+      </div>
+      <p id="notice" class="notice hidden" role="status" aria-live="polite"></p>
+    </section>
+
+    <!-- Results appear directly under the search box -->
+    <section id="scan-workspace" class="result hidden" aria-label="Scan results">
+      <div class="result-head">
+        <div class="result-title">
+          <strong id="scan-title">Scan</strong>
+          <span id="scan-meta" class="muted small"></span>
+        </div>
+        <div class="result-actions">
+          <a id="export-md" class="btn btn-ghost btn-sm" href="#" target="_blank" rel="noopener">Markdown</a>
+          <a id="export-csv" class="btn btn-ghost btn-sm" href="#" target="_blank" rel="noopener">CSV</a>
+          <a id="export-json" class="btn btn-ghost btn-sm" href="#" target="_blank" rel="noopener">JSON</a>
+          <button type="button" id="btn-toggle-raw" class="btn btn-ghost btn-sm">Raw</button>
         </div>
       </div>
 
-      <div class="quick-chips">
-        <button type="button" class="chip" data-jump="individual">Check a password</button>
-        <button type="button" class="chip" data-jump="organization">Scan a domain</button>
-        <button type="button" class="chip" data-jump="brand">Find lookalike domains</button>
-        <button type="button" class="chip" data-jump="pii-lab">Scan text for secrets</button>
+      <div class="risk-meter" aria-hidden="true"><div id="risk-meter-fill" class="risk-meter-fill"></div></div>
+      <pre id="raw-json-view" class="code-box hidden"></pre>
+
+      <div id="structured-view">
+        <div id="ai-panel" class="ai-panel">Waiting for results…</div>
+        <div id="ai-feedback-row" class="feedback-row hidden">
+          <span class="small muted">Was this helpful?</span>
+          <button type="button" id="btn-fb-up" class="btn btn-ghost btn-sm">Yes</button>
+          <button type="button" id="btn-fb-down" class="btn btn-ghost btn-sm">Needs correction</button>
+          <input type="text" id="fb-note" placeholder="Optional note" aria-label="Optional correction">
+          <span id="fb-status" class="small muted"></span>
+        </div>
+
+        <h3 class="section-label">Findings</h3>
+        <div class="table-wrap">
+          <table class="findings-table">
+            <thead>
+              <tr><th>Severity</th><th>Category</th><th>Source</th><th>Finding</th><th>Entity</th><th>Confidence</th></tr>
+            </thead>
+            <tbody id="findings-tbody"></tbody>
+          </table>
+        </div>
+
+        <details class="log">
+          <summary>Live log</summary>
+          <div id="sse-log" class="sse-log"></div>
+        </details>
       </div>
     </section>
 
-    <!-- MODULE TABS -->
-    <nav class="tabs" role="tablist" aria-label="Oranfe tools">
-      <button class="tab active" id="tabbtn-individual" data-tab="individual" role="tab" aria-selected="true" aria-controls="tab-individual">Individual</button>
-      <button class="tab" id="tabbtn-organization" data-tab="organization" role="tab" aria-selected="false" aria-controls="tab-organization" tabindex="-1">Organization</button>
-      <button class="tab" id="tabbtn-brand" data-tab="brand" role="tab" aria-selected="false" aria-controls="tab-brand" tabindex="-1">Brand radar</button>
-      <button class="tab" id="tabbtn-pii-lab" data-tab="pii-lab" role="tab" aria-selected="false" aria-controls="tab-pii-lab" tabindex="-1">Secrets &amp; files</button>
-      <button class="tab" id="tabbtn-threat-feeds" data-tab="threat-feeds" role="tab" aria-selected="false" aria-controls="tab-threat-feeds" tabindex="-1">Threat intel</button>
-      <button class="tab" id="tabbtn-ops" data-tab="ops" role="tab" aria-selected="false" aria-controls="tab-ops" tabindex="-1">Watchlists</button>
-    </nav>
+    <!-- Tools: one open at a time, nothing loads until opened -->
+    <section class="tools" aria-labelledby="tools-h">
+      <h2 id="tools-h" class="section-label">Tools</h2>
 
-    <!-- TAB 1: INDIVIDUAL & ZERO-KNOWLEDGE PASSWORD -->
-    <section id="tab-individual" class="tab-panel active" role="tabpanel" aria-labelledby="tabbtn-individual">
-      <div class="grid-2">
-        <article class="card">
-          <h2>Email, Phone &amp; Username Leak Check</h2>
-          <p class="muted small">Correlates XposedOrNot, Hudson Rock infostealers, HIBP v3, Intelligence X, local crawled pastes, Gravatar, offline E.164 phone intel, and 11 public platforms.</p>
+      <details name="tool" id="tool-password">
+        <summary><span class="t-title">Password check</span><span class="t-hint">Private. Only 5 characters of a hash are sent.</span></summary>
+        <div class="t-body">
+          <form id="form-password-check" class="stack">
+            <label>Password
+              <input type="password" id="pw-input" autocomplete="off" placeholder="Checked in your browser">
+            </label>
+            <button type="submit" class="btn btn-primary">Check password</button>
+          </form>
+          <div id="pw-result" class="result-box hidden"></div>
+        </div>
+      </details>
+
+      <details name="tool" id="tool-person">
+        <summary><span class="t-title">Email, phone &amp; username</span><span class="t-hint">Breaches and infostealer exposure for a person</span></summary>
+        <div class="t-body">
           <form id="form-individual-scan" class="stack">
-            <label>Email Address (optional)
-              <input type="email" id="ind-email" placeholder="you@example.com">
+            <label>Email
+              <input type="email" id="ind-email" placeholder="you@example.com" autocomplete="off">
             </label>
             <div class="grid-2-tight">
-              <label>Username / Handle (optional)
-                <input type="text" id="ind-username" placeholder="handle_name">
+              <label>Username
+                <input type="text" id="ind-username" placeholder="handle" autocomplete="off">
               </label>
-              <label>Phone Number (100% offline check)
-                <input type="text" id="ind-phone" placeholder="+2348012345678">
+              <label>Phone
+                <input type="text" id="ind-phone" placeholder="+2348012345678" autocomplete="off">
               </label>
             </div>
             <label class="checkbox-row">
               <input type="checkbox" id="ind-attest" checked required>
-              <span>I attest this check is for my own identity or an explicitly authorized defensive investigation.</span>
+              <span>This is my own identity, or an authorised defensive check.</span>
             </label>
-            <button type="submit" class="btn btn-primary">Run Individual Exposure Scan &nearr;</button>
+            <button type="submit" class="btn btn-primary">Run check</button>
           </form>
-        </article>
+        </div>
+      </details>
 
-        <article class="card">
-          <h2>Zero-Knowledge Password Breach Check</h2>
-          <p class="muted small">
-            <strong>Client-Side k-Anonymity:</strong> Your browser computes SHA-1 locally via WebCrypto and transmits
-            <strong>only the first 5 hex characters</strong>. Your plaintext password never leaves your device.
-          </p>
-          <form id="form-password-check" class="stack">
-            <label>Password to Verify
-              <input type="password" id="pw-input" autocomplete="off" placeholder="Enter password to verify locally">
-            </label>
-            <button type="submit" class="btn btn-primary">Verify with k-Anonymity (5-Char SHA-1 Prefix)</button>
-          </form>
-          <div id="pw-result" class="result-box hidden"></div>
-        </article>
-      </div>
-    </section>
-
-    <!-- TAB 2: ORGANIZATION & STAFF LEAKS -->
-    <section id="tab-organization" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-organization">
-      <div class="grid-2">
-        <article class="card">
-          <h2>Organization Domain &amp; Attack Surface OSINT</h2>
-          <p class="muted small">
-            Grades SPF/DMARC/DKIM/CAA (A–F), inspects RDAP domain age, enumerates Certificate Transparency (<code>crt.sh</code>) staging/admin subdomains, Wayback archives, <code>urlscan.io</code>, HTTP headers, Hudson Rock infostealers, Ransomware.live, Shodan + CISA KEV CVEs, and Brand Radar.
-          </p>
+      <details name="tool" id="tool-org">
+        <summary><span class="t-title">Organisation</span><span class="t-hint">Domain posture and staff credential exposure</span></summary>
+        <div class="t-body">
           <form id="form-org-scan" class="stack">
-            <label>Organization Domain
-              <input type="text" id="org-domain" placeholder="example.com" required>
+            <label>Domain
+              <input type="text" id="org-domain" placeholder="example.com" autocomplete="off" required>
             </label>
             <label class="checkbox-row">
               <input type="checkbox" id="org-include-brand" checked>
-              <span>Include Brand Typosquatting &amp; Lookalike MX Radar</span>
+              <span>Include lookalike-domain radar</span>
             </label>
-            <button type="submit" class="btn btn-primary">Launch Organization Surface Scan &nearr;</button>
+            <button type="submit" class="btn btn-primary">Scan domain</button>
           </form>
-        </article>
 
-        <article class="card">
-          <h2>Bulk Staff Email Breach Audit</h2>
-          <p class="muted small">
-            Audit corporate staff emails for third-party breaches and dark-web paste leaks. Audits &gt;3 emails require DNS TXT domain ownership verification below.
-          </p>
+          <hr class="divider">
+          <h3>Staff email audit</h3>
+          <p class="muted small">More than 3 emails requires proving you own the domain (DNS TXT record) below.</p>
           <form id="form-staff-audit" class="stack">
-            <label>Staff Emails (one per line or comma-separated)
-              <textarea id="staff-emails" rows="4" placeholder="alice@example.com&#10;bob@example.com"></textarea>
+            <label>Emails (one per line)
+              <textarea id="staff-emails" rows="3" placeholder="alice@example.com&#10;bob@example.com"></textarea>
             </label>
-            <label>Or Load CSV / TXT File
+            <label>Or upload a CSV / TXT
               <input type="file" id="staff-csv-file" accept=".csv,.txt">
             </label>
-            <button type="submit" class="btn btn-primary">Run Bulk Staff Breach Audit</button>
+            <button type="submit" class="btn btn-primary">Audit staff emails</button>
           </form>
+
           <hr class="divider">
-          <h3>DNS TXT Domain Ownership Verification</h3>
+          <h3>Verify domain ownership</h3>
           <form id="form-domain-verify" class="inline-form">
-            <input type="text" id="verify-domain-input" placeholder="company.com" required>
-            <button type="button" id="btn-gen-challenge" class="btn btn-secondary">Generate TXT Token</button>
-            <button type="submit" class="btn btn-ghost">Verify DNS</button>
+            <input type="text" id="verify-domain-input" placeholder="company.com" aria-label="Domain to verify" autocomplete="off" required>
+            <button type="button" id="btn-gen-challenge" class="btn btn-secondary">Get TXT token</button>
+            <button type="submit" class="btn btn-ghost">Verify</button>
           </form>
           <div id="domain-verify-result" class="result-box hidden"></div>
-        </article>
-      </div>
-    </section>
+        </div>
+      </details>
 
-    <!-- TAB 3: BRAND RADAR -->
-    <section id="tab-brand" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-brand">
-      <article class="card">
-        <h2>Brand Impersonation, Typosquatting &amp; Phishing MX Radar</h2>
-        <p class="muted small">
-          Generates homoglyphs, omissions, transpositions, TLD swaps, and phishing combosquatting variants (<code>brand-login</code>, <code>brand-verify</code>, <code>brand-support</code>), probes live DNS <code>A</code> + <code>MX</code> records, and cross-checks Hudson Rock &amp; Ransomware.live.
-        </p>
-        <form id="form-brand-scan" class="inline-form">
-          <input type="text" id="brand-domain" placeholder="yourbrand.com" required>
-          <input type="number" id="brand-max" value="35" min="5" max="100" title="Max lookalike permutations" style="max-width: 110px;">
-          <button type="submit" class="btn btn-primary">Scan Brand Lookalikes &nearr;</button>
-        </form>
-      </article>
-    </section>
+      <details name="tool" id="tool-brand">
+        <summary><span class="t-title">Brand lookalikes</span><span class="t-hint">Typosquats and phishing domains with live DNS and MX</span></summary>
+        <div class="t-body">
+          <form id="form-brand-scan" class="inline-form">
+            <input type="text" id="brand-domain" placeholder="yourbrand.com" aria-label="Brand domain" autocomplete="off" required>
+            <input type="number" id="brand-max" value="35" min="5" max="100" aria-label="Maximum lookalikes to check" class="narrow">
+            <button type="submit" class="btn btn-primary">Find lookalikes</button>
+          </form>
+        </div>
+      </details>
 
-    <!-- TAB 4: PII, SECRETS & FILE FORENSICS -->
-    <section id="tab-pii-lab" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-pii-lab">
-      <div class="grid-2">
-        <article class="card">
-          <h2>Secret, Credential &amp; PII Leak Scanner</h2>
-          <p class="muted small">Detects 22+ cloud/dev keys (AWS, GCP, GitHub, GitLab, Stripe, Slack, DB URIs, PEM, JWT), Luhn-valid payment cards, SSN, labeled NIN/BVN, phones, emails, and IBANs with instant masking.</p>
+      <details name="tool" id="tool-secrets">
+        <summary><span class="t-title">Secrets &amp; files</span><span class="t-hint">Find leaked keys and personal data in text or document metadata</span></summary>
+        <div class="t-body">
           <form id="form-pii-scan" class="stack">
-            <textarea id="pii-text" rows="6" placeholder="Paste log snippet, config file, or suspicious paste to scan for leaked secrets &amp; PII…"></textarea>
-            <div class="row-between">
-              <label class="checkbox-row">
-                <input type="checkbox" id="pii-redact" checked>
-                <span>Redact sensitive values in output</span>
-              </label>
-              <button type="submit" class="btn btn-primary">Scan &amp; Classify Exposure</button>
-            </div>
+            <label>Paste text
+              <textarea id="pii-text" rows="5" placeholder="Logs, config, a suspicious paste…"></textarea>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="pii-redact" checked>
+              <span>Mask sensitive values in the output</span>
+            </label>
+            <button type="submit" class="btn btn-primary">Scan text</button>
           </form>
           <div id="pii-result" class="result-box hidden"></div>
-        </article>
 
-        <article class="card">
-          <h2>Document &amp; Image Metadata Forensics</h2>
-          <p class="muted small">Pure-Python forensic analyzer for PDF, DOCX, XLSX, PPTX, JPEG (EXIF/GPS), PNG, and logs — computes MD5/SHA1/SHA256, extracts author/software/GPS leaks, and scans embedded text.</p>
+          <hr class="divider">
+          <h3>File metadata</h3>
           <form id="form-file-meta" class="stack">
-            <label>Select File (up to 10 MB)
+            <label>File (up to 10 MB)
               <input type="file" id="meta-file-input" required>
             </label>
-            <button type="submit" class="btn btn-primary">Analyze Metadata &amp; Embedded Leaks</button>
+            <button type="submit" class="btn btn-primary">Analyse file</button>
           </form>
           <div id="file-meta-result" class="result-box hidden"></div>
-        </article>
-      </div>
-    </section>
+        </div>
+      </details>
 
-    <!-- TAB 5: THREAT FEEDS & IOC HUB -->
-    <section id="tab-threat-feeds" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-threat-feeds">
-      <div class="grid-2">
-        <article class="card">
-          <h2>Multi-Feed Threat Intel &amp; Infostealer IOC Lookup</h2>
-          <p class="muted small">
-            Enrich any <strong>IP, Domain, Email, SHA-256 hash, or Username</strong> across Hudson Rock Cavalier, Ransomware.live, AlienVault OTX, abuse.ch URLhaus &amp; ThreatFox, GreyNoise, RIPEstat BGP, Spamhaus/DNSBL, plus VirusTotal v3, AbuseIPDB v2, Censys, SecurityTrails, LeakCheck, and DeHashed.
-          </p>
+      <details name="tool" id="tool-threat">
+        <summary><span class="t-title">Threat intel</span><span class="t-hint">Look up an indicator, a CVE or a public IP</span></summary>
+        <div class="t-body">
           <form id="form-threat-feed" class="stack">
             <div class="inline-form">
-              <input type="text" id="tf-indicator" placeholder="IP, domain, email, SHA-256 hash, or username" required>
-              <select id="tf-kind" style="max-width: 145px;">
-                <option value="">Auto-detect</option>
-                <option value="ip">IPv4 / IPv6</option>
+              <input type="text" id="tf-indicator" placeholder="IP, domain, email, SHA-256 or username" aria-label="Indicator" autocomplete="off" required>
+              <select id="tf-kind" aria-label="Indicator type" class="narrow">
+                <option value="">Auto</option>
+                <option value="ip">IP</option>
                 <option value="domain">Domain</option>
                 <option value="email">Email</option>
                 <option value="sha256">SHA-256</option>
@@ -260,163 +249,93 @@
             </div>
             <div id="tf-turnstile-widget"></div>
             <div class="btn-group">
-              <button type="submit" class="btn btn-primary">Run Multi-Feed Lookup</button>
-              <button type="button" id="btn-tf-sse-scan" class="btn btn-secondary">Run Full AI Scan</button>
+              <button type="submit" class="btn btn-primary">Look up</button>
+              <button type="button" id="btn-tf-sse-scan" class="btn btn-secondary">Full scan</button>
             </div>
           </form>
           <div id="tf-result" class="result-box hidden"></div>
-        </article>
 
-        <article class="card">
-          <h2>CISA KEV CVE Checker</h2>
-          <p class="muted small">Cross-reference CVE IDs against CISA's Known Exploited Vulnerabilities (KEV) catalog (including active ransomware campaign flags).</p>
+          <hr class="divider">
+          <h3>Known exploited vulnerabilities</h3>
           <form id="form-cisa-kev" class="inline-form">
-            <input type="text" id="kev-cves" placeholder="CVE-2024-3400, CVE-2021-44228" required>
+            <input type="text" id="kev-cves" placeholder="CVE-2024-3400, CVE-2021-44228" aria-label="CVE identifiers" autocomplete="off" required>
             <button type="submit" class="btn btn-primary">Check CISA KEV</button>
           </form>
           <div id="kev-result" class="result-box hidden"></div>
-        </article>
 
-        <article class="card">
-          <h2>External IP &amp; CVE Exposure</h2>
-          <p class="muted small">Shodan InternetDB + CISA KEV. Correlates open ports, high-risk databases, CVEs, BGP/ASN, DNSBL blacklists and reverse PTR for a public IP. Private and metadata addresses are blocked.</p>
+          <hr class="divider">
+          <h3>Public IP exposure</h3>
           <form id="form-infra-scan" class="inline-form">
-            <input type="text" id="infra-ip" placeholder="1.1.1.1" required>
-            <button type="submit" class="btn btn-primary">Inspect Public IP &nearr;</button>
+            <input type="text" id="infra-ip" placeholder="1.1.1.1" aria-label="Public IP address" autocomplete="off" required>
+            <button type="submit" class="btn btn-primary">Inspect IP</button>
           </form>
-        </article>
-      </div>
 
-      <article class="card" style="margin-top: 18px;">
-        <div class="row-between">
-          <h2>Connected OSINT &amp; Threat-Intel Integrations (28 Total)</h2>
-          <button type="button" id="btn-refresh-feeds" class="btn btn-ghost">Refresh Feeds</button>
+          <hr class="divider">
+          <div class="row-between">
+            <h3>Data sources</h3>
+            <button type="button" id="btn-refresh-feeds" class="btn btn-ghost btn-sm">Refresh</button>
+          </div>
+          <div id="feeds-matrix" class="list-stack"></div>
         </div>
-        <div id="feeds-matrix" class="list-stack"></div>
-      </article>
-    </section>
+      </details>
 
-    <!-- TAB 6: WATCHLISTS & PLAYBOOKS -->
-    <section id="tab-ops" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-ops">
-      <div class="grid-2">
-        <article class="card">
-          <h2>Continuous Exposure Watchlist (Isolated Session)</h2>
+      <details name="tool" id="tool-watch">
+        <summary><span class="t-title">Watchlists &amp; playbooks</span><span class="t-hint">Re-scan assets on demand and search remediation guides</span></summary>
+        <div class="t-body">
           <form id="form-watchlist" class="stack">
             <div class="grid-2-tight">
-              <label>Asset Type
+              <label>Type
                 <select id="wl-type">
-                  <option value="domain">Domain (Org Surface)</option>
-                  <option value="brand">Brand (Lookalike Radar)</option>
-                  <option value="email">Email (Leak Watch)</option>
-                  <option value="ip">Public IP (CVE Watch)</option>
-                  <option value="username">Username Footprint</option>
+                  <option value="domain">Domain</option>
+                  <option value="brand">Brand</option>
+                  <option value="email">Email</option>
+                  <option value="ip">Public IP</option>
+                  <option value="username">Username</option>
                 </select>
               </label>
               <label>Label
-                <input type="text" id="wl-label" placeholder="Primary Corporate Domain" required>
+                <input type="text" id="wl-label" placeholder="Main website" autocomplete="off" required>
               </label>
             </div>
             <div class="inline-form">
-              <input type="text" id="wl-value" placeholder="example.com" required>
-              <button type="submit" class="btn btn-primary">Add to Watchlist</button>
+              <input type="text" id="wl-value" placeholder="example.com" aria-label="Value to watch" autocomplete="off" required>
+              <button type="submit" class="btn btn-primary">Add</button>
             </div>
           </form>
           <div id="watchlist-list" class="list-stack"></div>
-        </article>
 
-        <article class="card">
-          <h2>Hybrid RAG Remediation Playbook Search</h2>
-          <p class="muted small">SQLite FTS5 BM25 exact keyword matching + 256-dim semantic cosine vectors fused via Reciprocal Rank Fusion (RRF) across 18 verified playbooks.</p>
+          <hr class="divider">
+          <h3>Remediation playbooks</h3>
           <form id="form-rag-search" class="inline-form">
-            <input type="text" id="rag-query" placeholder="e.g. Hudson Rock infostealer or DMARC p=none" required>
-            <button type="submit" class="btn btn-secondary">Search Playbooks</button>
+            <input type="text" id="rag-query" placeholder="e.g. DMARC p=none, infostealer" aria-label="Search playbooks" autocomplete="off" required>
+            <button type="submit" class="btn btn-secondary">Search</button>
           </form>
           <div id="rag-results" class="list-stack"></div>
-        </article>
-      </div>
+        </div>
+      </details>
     </section>
 
-    <!-- VERCEL-STYLE LIVE SCAN INSPECTOR WINDOW -->
-    <section id="scan-workspace" class="card workspace hidden">
-      <div class="window-bar">
-        <div class="window-title">
-          <span class="status-dot"></span>
-          <strong id="scan-title">Live Scan Inspector</strong>
-          <span id="scan-meta" class="muted small"></span>
+    <details id="history" class="history">
+      <summary><span class="t-title">Recent scans</span><span class="t-hint">This browser session only</span></summary>
+      <div class="t-body">
+        <div class="row-between">
+          <span class="small muted">Newest first</span>
+          <button type="button" id="btn-reload-scans" class="btn btn-ghost btn-sm">Refresh</button>
         </div>
-        <div class="btn-group">
-          <button type="button" id="btn-toggle-raw" class="btn btn-ghost">Pretty-print JSON</button>
-          <a id="export-md" class="btn btn-secondary" href="#" target="_blank">Export Markdown</a>
-          <a id="export-csv" class="btn btn-ghost" href="#" target="_blank">CSV</a>
-          <a id="export-json" class="btn btn-ghost" href="#" target="_blank">JSON &nearr;</a>
-        </div>
+        <div id="recent-scans" class="list-stack"></div>
       </div>
-
-      <div class="workspace-body">
-        <div class="risk-meter"><div id="risk-meter-fill" class="risk-meter-fill"></div></div>
-        <pre id="raw-json-view" class="code-box hidden"></pre>
-
-        <div id="structured-view">
-          <div class="grid-2">
-            <div>
-              <h3>Live Telemetry Stream</h3>
-              <div id="sse-log" class="sse-log"></div>
-            </div>
-            <div>
-              <h3>Grounded AI Exposure Analyst</h3>
-              <div id="ai-panel" class="ai-panel">Waiting for collectors to finish…</div>
-              <div id="ai-feedback-row" class="feedback-row hidden">
-                <span class="small muted">Rate AI grounding:</span>
-                <button type="button" id="btn-fb-up" class="btn btn-ghost">Helpful</button>
-                <button type="button" id="btn-fb-down" class="btn btn-ghost">Needs Correction</button>
-                <input type="text" id="fb-note" placeholder="Optional correction for eval set">
-                <span id="fb-status" class="small muted"></span>
-              </div>
-            </div>
-          </div>
-
-          <div style="margin-top: 20px;">
-            <h3>Discovered Exposure Findings</h3>
-            <div class="table-wrap">
-              <table class="findings-table">
-                <thead>
-                  <tr>
-                    <th>Severity</th>
-                    <th>Category</th>
-                    <th>Collector</th>
-                    <th>Title</th>
-                    <th>Entity</th>
-                    <th>Confidence</th>
-                  </tr>
-                </thead>
-                <tbody id="findings-tbody"></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- RECENT SCANS HISTORY -->
-    <section class="card" style="margin-top: 22px;">
-      <div class="row-between">
-        <h2>Your recent scans</h2>
-        <button type="button" id="btn-reload-scans" class="btn btn-ghost">Refresh</button>
-      </div>
-      <div id="recent-scans" class="list-stack"></div>
-    </section>
+    </details>
   </main>
 
-  <footer class="footer">
-    <span>Oranfe (Ọ̀rànfẹ́) v1.1 — Built by Olawale Oladipo · MIT License · Authorized Defensive OSINT Only</span>
-    <span>
-      <a href="/privacy">Privacy</a> ·
-      <a href="/terms">Terms &amp; Ethics</a> ·
-      <a href="/llms.txt">llms.txt</a> ·
-      <a href="/api/health">Health</a>
-    </span>
+  <footer class="foot">
+    <span>Oranfe v1.1 · Authorised defensive use only</span>
+    <nav aria-label="Footer">
+      <a href="/privacy">Privacy</a>
+      <a href="/terms">Ethical use</a>
+      <a href="/api/health">Status</a>
+    </nav>
   </footer>
 
-  <script src="/static/app.js?v=1.1" defer></script>
+  <script src="/static/app.js?v=2" defer></script>
 </body>
 </html>

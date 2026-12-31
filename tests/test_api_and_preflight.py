@@ -42,7 +42,7 @@ def test_preflight_security_headers_health_seo_and_error_pages():
 
         # Preflight Discovery & Legal Routes
         assert client.get("/robots.txt").status_code == 200
-        assert "Sitemap:" in client.get("/robots.txt").text
+        assert "Disallow: /api/" in client.get("/robots.txt").text  # Sitemap line needs a public URL (see test_ui_seo)
         assert client.get("/sitemap.xml").status_code == 200
         assert "Oranfe" in client.get("/llms.txt").text
         assert client.get("/privacy").status_code == 200

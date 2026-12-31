@@ -13,7 +13,7 @@
 
   function renderTurnstileSurfaces() {
     if (!turnstileEnabled || !turnstileSiteKey || !window.turnstile) return;
-    const theme = document.body.classList.contains("light") ? "light" : "dark";
+    const theme = currentTheme();
     if (document.getElementById("oranfe-turnstile-widget") && scanWidgetId === undefined) {
       scanWidgetId = window.turnstile.render("#oranfe-turnstile-widget", {
         sitekey: turnstileSiteKey,
@@ -104,54 +104,42 @@
     return body;
   }
 
-  // --- Theme & Tabs ---
+  // --- Inline notices (replaces blocking notify() dialogs) ---
+  let noticeTimer = null;
+  function notify(message) {
+    const el = document.getElementById("notice");
+    if (!el) return;
+    el.textContent = message;
+    el.classList.remove("hidden");
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => el.classList.add("hidden"), 8000);
+  }
+
+  // --- Theme: follows the system until the user picks one; the choice is remembered ---
+  function currentTheme() {
+    const set = document.documentElement.getAttribute("data-theme");
+    if (set === "light" || set === "dark") return set;
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  }
   const themeBtn = document.getElementById("theme-toggle");
   if (themeBtn) {
     themeBtn.addEventListener("click", () => {
-      document.body.classList.toggle("light");
+      const next = currentTheme() === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      try { localStorage.setItem("oranfe-theme", next); } catch (_) {}
     });
   }
 
-  function switchTab(tabName) {
-    document.querySelectorAll(".tab").forEach((t) => {
-      const match = t.dataset.tab === tabName;
-      t.classList.toggle("active", match);
-      t.setAttribute("aria-selected", match ? "true" : "false");
-      t.tabIndex = match ? 0 : -1;
-      // Keep the active tab visible in the horizontally scrolling mobile tab strip.
-      if (match) t.scrollIntoView({ block: "nearest", inline: "center" });
-    });
-    document.querySelectorAll(".tab-panel").forEach((p) => {
-      p.classList.toggle("active", p.id === `tab-${tabName}`);
+  // --- Load heavier sections only when the user opens them (fewer requests on first paint) ---
+  function onFirstOpen(id, fn) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("toggle", function once() {
+      if (!el.open) return;
+      el.removeEventListener("toggle", once);
+      fn();
     });
   }
-
-  document.querySelectorAll(".tab").forEach((btn) => {
-    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
-    // WAI-ARIA tabs: arrow keys / Home / End move between tabs.
-    btn.addEventListener("keydown", (e) => {
-      const tabs = Array.from(document.querySelectorAll(".tab"));
-      const idx = tabs.indexOf(btn);
-      let next = null;
-      if (e.key === "ArrowRight") next = tabs[(idx + 1) % tabs.length];
-      else if (e.key === "ArrowLeft") next = tabs[(idx - 1 + tabs.length) % tabs.length];
-      else if (e.key === "Home") next = tabs[0];
-      else if (e.key === "End") next = tabs[tabs.length - 1];
-      if (next) {
-        e.preventDefault();
-        switchTab(next.dataset.tab);
-        next.focus();
-      }
-    });
-  });
-
-  document.querySelectorAll(".chip[data-jump]").forEach((chip) => {
-    chip.addEventListener("click", () => {
-      switchTab(chip.dataset.jump);
-      const panel = document.getElementById(`tab-${chip.dataset.jump}`);
-      if (panel) panel.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-  });
 
   // --- Universal OSINT Omnibar Auto-Classifier ---
   function classifyOmnibar(raw) {
@@ -159,7 +147,7 @@
     if (!v) return { label: "AUTO", scanType: "individual", opts: {} };
     if (/^[a-fA-F0-9]{64}$/.test(v)) return { label: "SHA-256", scanType: "threat_intel", opts: { indicator_type: "sha256" } };
     if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return { label: "EMAIL", scanType: "individual", opts: { email: v } };
-    if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(v) || v.includes(":")) return { label: "PUBLIC IP", scanType: "infrastructure", opts: {} };
+    if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(v) || /^[0-9a-f]*:[0-9a-f:]*:[0-9a-f:.]*$/i.test(v)) return { label: "PUBLIC IP", scanType: "infrastructure", opts: {} };
     if (/^\+[1-9]\d{6,15}$/.test(v.replace(/[\s()-]/g, ""))) return { label: "PHONE", scanType: "individual", opts: { phone: v } };
     if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(v) && !v.includes(" ")) return { label: "DOMAIN", scanType: "organization", opts: { include_brand_radar: true } };
     if (v.length > 45 || v.includes(" ")) return { label: "PII / TEXT", scanType: "pii_scan", opts: { content: v } };
@@ -183,7 +171,7 @@
       try {
         await startScan(detected.scanType, raw, { ...detected.opts, redact: true });
       } catch (err) {
-        alert(err.message);
+        notify(err.message);
       }
     });
   }
@@ -220,9 +208,9 @@
     try {
       const health = await apiJson("/api/health");
       const ok = health.data.status === "healthy";
-      pill.innerHTML = `<span class="status-dot${ok ? "" : " status-dot-warn"}"></span><span>${ok ? "Operational" : "Degraded"}</span>`;
+      pill.innerHTML = `<span class="status-dot${ok ? "" : " status-dot-warn"}"></span><span class="status-text">${ok ? "Operational" : "Degraded"}</span>`;
     } catch (err) {
-      pill.innerHTML = '<span class="status-dot status-dot-warn"></span><span>Unavailable</span>';
+      pill.innerHTML = '<span class="status-dot status-dot-warn"></span><span class="status-text">Unavailable</span>';
     }
   }
 
@@ -475,13 +463,13 @@
     const phone = document.getElementById("ind-phone").value.trim();
     const target = email || username || phone;
     if (!target) {
-      alert("Enter at least an email, username, or phone number.");
+      notify("Enter at least an email, username, or phone number.");
       return;
     }
     try {
       await startScan("individual", target, { email: email || null, username: username || null, phone: phone || null, redact: true });
     } catch (err) {
-      alert(err.message);
+      notify(err.message);
     }
   });
 
@@ -492,7 +480,7 @@
     try {
       await startScan("organization", domain, { include_brand_radar: includeBrand, redact: true });
     } catch (err) {
-      alert(err.message);
+      notify(err.message);
     }
   });
 
@@ -510,13 +498,13 @@
     const raw = document.getElementById("staff-emails").value;
     const emails = raw.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
     if (!emails.length) {
-      alert("Paste or load at least one staff email address.");
+      notify("Paste or load at least one staff email address.");
       return;
     }
     try {
       await startScan("staff_audit", `${emails.length} staff email(s)`, { emails, redact: true });
     } catch (err) {
-      alert(err.message);
+      notify(err.message);
     }
   });
 
@@ -561,7 +549,7 @@
     try {
       await startScan("brand", dom, { max_lookalikes: maxL });
     } catch (err) {
-      alert(err.message);
+      notify(err.message);
     }
   });
 
@@ -571,7 +559,7 @@
     try {
       await startScan("infrastructure", ip, {});
     } catch (err) {
-      alert(err.message);
+      notify(err.message);
     }
   });
 
@@ -684,7 +672,7 @@
       document.getElementById("wl-value").value = "";
       refreshWatchlists();
     } catch (err) {
-      alert(err.message);
+      notify(err.message);
     }
   });
 
@@ -829,7 +817,7 @@
       try {
         await startScan("threat_intel", ind, { indicator_type: kind, redact: true });
       } catch (err) {
-        alert(err.message);
+        notify(err.message);
       }
     });
   }
@@ -868,9 +856,10 @@
 
   document.getElementById("btn-reload-scans").addEventListener("click", refreshRecentScans);
 
+  // First paint needs only two requests; the rest load when their section is opened.
   loadPublicConfig();
   refreshTelemetry();
-  refreshWatchlists();
-  refreshRecentScans();
-  refreshFeedsMatrix();
+  onFirstOpen("history", refreshRecentScans);
+  onFirstOpen("tool-watch", refreshWatchlists);
+  onFirstOpen("tool-threat", refreshFeedsMatrix);
 })();

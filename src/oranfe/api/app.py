@@ -123,11 +123,26 @@ def _err(code: str, message: str, *, status_code: int = 400) -> JSONResponse:
     )
 
 
+_TEMPLATE_CACHE: Dict[str, tuple] = {}
+
+
 def _read_template(name: str) -> str:
+    """Read a template, re-reading from disk only when the file changes (mtime-keyed cache)."""
     path = TEMPLATES_DIR / name
     if not path.exists():
         return f"<!doctype html><html lang='en'><body><h1>{name}</h1></body></html>"
-    return path.read_text(encoding="utf-8")
+    mtime = path.stat().st_mtime_ns
+    cached = _TEMPLATE_CACHE.get(name)
+    if cached and cached[0] == mtime:
+        return cached[1]
+    text = path.read_text(encoding="utf-8")
+    _TEMPLATE_CACHE[name] = (mtime, text)
+    return text
+
+
+def _public_url() -> str:
+    """Absolute site origin from config/host environment (never from request headers); '' = relative links."""
+    return str(config.get("platform.public_url", "") or "")
 
 
 def _scan_to_markdown(job: Dict[str, Any], findings: List[Dict[str, Any]]) -> str:
@@ -295,6 +310,9 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
                 response.headers.setdefault(hk, hv)
             if request.url.path.startswith("/api/"):
                 response.headers.setdefault("Cache-Control", "no-store")
+            elif request.url.path.startswith("/static/") and response.status_code == 200:
+                # Assets are referenced as ?v=N; bump N to bust. Cached for an hour, revalidated in the background.
+                response.headers["Cache-Control"] = "public, max-age=3600, stale-while-revalidate=86400"
             if is_head:
                 head_headers = {
                     k: v for k, v in response.headers.items() if k.lower() != "content-length"
@@ -1149,7 +1167,7 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
 
     @app.get("/", response_class=HTMLResponse)
     async def home():
-        return HTMLResponse(_read_template("index.html"))
+        return HTMLResponse(_read_template("index.html").replace("%%ORIGIN%%", _public_url()))
 
     @app.get("/privacy", response_class=HTMLResponse)
     async def privacy_page():
@@ -1161,19 +1179,22 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
 
     @app.get("/robots.txt", response_class=PlainTextResponse)
     async def robots_txt():
+        sitemap_line = f"Sitemap: {_public_url()}/sitemap.xml\n" if _public_url() else ""
         return PlainTextResponse(
-            "User-agent: *\nAllow: /\nAllow: /privacy\nAllow: /terms\nAllow: /llms.txt\nDisallow: /api/\nSitemap: /sitemap.xml\n"
+            "User-agent: *\nAllow: /\nAllow: /privacy\nAllow: /terms\nAllow: /llms.txt\nDisallow: /api/\n"
+            + sitemap_line
         )
 
     @app.get("/sitemap.xml")
     async def sitemap_xml():
+        base = _public_url()  # sitemap <loc> values must be absolute URLs
         xml = (
             '<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-            "  <url><loc>/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>\n"
-            "  <url><loc>/privacy</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>\n"
-            "  <url><loc>/terms</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>\n"
-            "  <url><loc>/llms.txt</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>\n"
+            f"  <url><loc>{base}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>\n"
+            f"  <url><loc>{base}/privacy</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>\n"
+            f"  <url><loc>{base}/terms</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>\n"
+            f"  <url><loc>{base}/llms.txt</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>\n"
             "</urlset>\n"
         )
         return Response(content=xml, media_type="application/xml")
