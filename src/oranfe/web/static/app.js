@@ -592,6 +592,16 @@
     add("Affected machines", ev.affected_machines, true);
     add("Matched companies", ev.companies, true);
     add("Email attribution", ev.attribution_note);
+    add("Sensitive subdomains", ev.sensitive_subdomains, true);
+    if (ev.total_subdomains) {
+      add("Total CT subdomains", Number(ev.total_subdomains).toLocaleString());
+    }
+    add("Missing headers", ev.missing_headers, true);
+    add("Email grade", ev.grade, true);
+    add("SPF", ev.spf, true);
+    add("DMARC", ev.dmarc, true);
+    add("Threat tags", ev.tags, true);
+    add("Threat pulses", ev.pulses);
     add("Open ports", ev.ports, true);
     add("CVEs", ev.vulns || ev.cves, true);
     add("Lookalikes", ev.lookalikes);

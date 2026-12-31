@@ -1373,6 +1373,11 @@ class LeakIntelligenceEngine:
                 "HUNTER_API_KEY (50/mo free), TOMBA_API_KEY (25/mo free), or BRAVE_SEARCH_API_KEY (2,000/mo free), "
                 "or audit your own staff list in Tool 03."
             )
+            staff_pivots = [
+                {"label": "Hunter.io directory", "url": f"https://hunter.io/try/search/{quote(clean)}"},
+                {"label": "RocketReach staff", "url": f"https://rocketreach.co/search?keyword={quote(clean)}"},
+                {"label": "LinkedIn people", "url": f"https://www.google.com/search?q={quote('site:linkedin.com/in ' + clean.split('.')[0])}"},
+            ]
             findings.append(
                 {
                     "collector": "public_staff_email_audit",
@@ -1390,6 +1395,7 @@ class LeakIntelligenceEngine:
                         "email_pattern": email_pattern,
                         "public_emails_checked": discovered_emails,
                         "discovery_sources": discovery_sources,
+                        "pivot_links": staff_pivots,
                         "details": (
                             "Automatically verified discovered addresses against Hudson Rock, LeakCheck Public, "
                             f"and XposedOrNot.{unlock_hint}"

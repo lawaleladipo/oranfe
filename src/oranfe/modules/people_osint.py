@@ -11,8 +11,9 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 import httpx
 from bs4 import BeautifulSoup
@@ -156,8 +157,11 @@ class PeopleAndStaffOSINT:
 
     @staticmethod
     def _extract_people_from_html(html: str, domain: str) -> Tuple[List[Dict[str, Any]], List[str]]:
-        """Extract verified JSON-LD Person schemas, meta authors, team cards, and @domain emails."""
-        emails = PeopleAndStaffOSINT._clean_domain_emails(html, domain)
+        """Extract verified JSON-LD Person schemas, meta authors, team cards, and real @domain emails (excluding form placeholders)."""
+        # Strip HTML form input placeholders (e.g., placeholder="john@company.com") before email extraction
+        cleaned_for_emails = re.sub(r'\bplaceholder\s*=\s*["\'][^"\']*["\']', " ", html or "", flags=re.I)
+        cleaned_for_emails = re.sub(r"<input\b[^>]*>", " ", cleaned_for_emails, flags=re.I)
+        emails = PeopleAndStaffOSINT._clean_domain_emails(cleaned_for_emails, domain)
         people: List[Dict[str, Any]] = []
         seen_names: set[str] = set()
 
@@ -406,6 +410,148 @@ class PeopleAndStaffOSINT:
         except Exception:
             return {"source": "github_people", "status": "unavailable", "people": [], "emails": []}
 
+    @staticmethod
+    def _extract_names_from_wiki_text(wikitext: str, extract: str) -> List[Dict[str, Any]]:
+        """Extract founder/CEO/key_people names from Wikipedia infobox wikitext and intro summary."""
+        people: List[Dict[str, Any]] = []
+        seen: set[str] = set()
+
+        def _add(name: str, role: str) -> None:
+            clean = " ".join((name or "").strip().split())
+            if not _is_plausible_person_name(clean) or clean.lower() in seen:
+                return
+            seen.add(clean.lower())
+            people.append({"name": clean, "role": role, "email": "", "linkedin": "", "source": "wikipedia"})
+
+        # 1. Infobox | founder = / | key_people = / | ceo =
+        for field, default_role in (("founder", "Founder"), ("founders", "Founder"), ("key_people", "Executive"), ("ceo", "CEO")):
+            m = re.search(rf"^\|\s*{field}\s*=\s*(.+)$", wikitext or "", re.M | re.I)
+            if not m:
+                continue
+            val = re.sub(r"<ref[^>]*>.*?</ref>", "", m.group(1), flags=re.I)
+            val = re.sub(r"\{\{[^}|]+\|([^}]+)\}\}", r"\1", val)
+            val = re.sub(r"\[\[(?:[^|\]]+\|)?([^\]]+)\]\]", r"\1", val)
+            for chunk in re.split(r"[,;\n•*]|<br\s*/?>|\band\b", val):
+                role_match = ROLE_KEYWORD_RE.search(chunk)
+                role = role_match.group(0) if role_match else default_role
+                cand = re.sub(r"\([^)]*\)", "", chunk).strip(" |[]{}")
+                _add(cand, role)
+
+        # 2. Intro sentence: "Founded in YYYY by <Name> and <Name>"
+        m_intro = re.search(
+            r"\b[Ff]ounded\b[^.]{0,60}\bby\s+([A-Z][a-zA-Z'\-]+(?:\s+[A-Z]\.?)?\s+[A-Z][a-zA-Z'\-]+(?:\s+and\s+[A-Z][a-zA-Z'\-]+(?:\s+[A-Z]\.?)?\s+[A-Z][a-zA-Z'\-]+)*)",
+            extract or "",
+        )
+        if m_intro:
+            for part in re.split(r"\s+and\s+|,\s*", m_intro.group(1)):
+                _add(part.strip(), "Founder")
+
+        return people[:10]
+
+    async def collect_wikipedia_people(self, domain: str) -> Dict[str, Any]:
+        """Free zero-key Wikipedia API leadership & founder lookup."""
+        clean = validate_domain(domain)
+        if is_reserved_test_domain(clean):
+            return {"source": "wikipedia", "status": "skipped", "people": [], "emails": []}
+        brand = clean.split(".")[0].capitalize()
+        if len(brand) < 3:
+            return {"source": "wikipedia", "status": "skipped", "people": [], "emails": []}
+        try:
+            async with httpx.AsyncClient(timeout=4.0) as client:
+                resp = await client.get(
+                    "https://en.wikipedia.org/w/api.php",
+                    params={
+                        "action": "query",
+                        "titles": brand,
+                        "prop": "extracts|revisions",
+                        "rvprop": "content",
+                        "rvsection": 0,
+                        "exintro": 1,
+                        "explaintext": 1,
+                        "redirects": 1,
+                        "format": "json",
+                    },
+                    headers={"User-Agent": "Oranfe/1.2"},
+                )
+                if resp.status_code != 200:
+                    return {"source": "wikipedia", "status": "degraded", "people": [], "emails": []}
+                pages = ((resp.json() or {}).get("query") or {}).get("pages") or {}
+                people: List[Dict[str, Any]] = []
+                for pid, page in pages.items():
+                    if str(pid) == "-1":
+                        continue
+                    extract = str(page.get("extract") or "")
+                    # Guard against unrelated Wikipedia pages (require company/tech/bank/fintech/brand context)
+                    if not re.search(r"\b(company|fintech|bank|technology|software|platform|startup|corporation|cybersecurity|payments)\b", extract, re.I):
+                        continue
+                    revs = page.get("revisions") or []
+                    wikitext = str((revs[0].get("*") or revs[0].get("slots", {}).get("main", {}).get("*") or "") if revs else "")
+                    people.extend(self._extract_names_from_wiki_text(wikitext, extract))
+                return {"source": "wikipedia", "status": "ok", "people": people[:10], "emails": []}
+        except Exception:
+            return {"source": "wikipedia", "status": "unavailable", "people": [], "emails": []}
+
+    @staticmethod
+    def _extract_names_from_news_titles(titles: List[str], brand: str) -> List[Dict[str, Any]]:
+        """Extract executive names + titles from structured press headlines mentioning the brand."""
+        people: List[Dict[str, Any]] = []
+        seen: set[str] = set()
+        brand_low = brand.lower()
+
+        def _add(name: str, role: str) -> None:
+            clean = " ".join((name or "").strip().split())
+            if not _is_plausible_person_name(clean) or clean.lower() in seen or brand_low in clean.lower():
+                return
+            seen.add(clean.lower())
+            people.append({"name": clean, "role": role[:70], "email": "", "linkedin": "", "source": "google_news_rss"})
+
+        # Patterns:
+        # 1) "Tosin Eniolorunda - Co-founder and Group CEO, Moniepoint Group - Outlet"
+        # 2) "Shola Akinlade, CEO of Paystack, ..."
+        # 3) "Moniepoint CEO Tosin Eniolorunda ..."
+        name_pat = r"([A-Z][a-zA-Z'\-]{1,20}(?:\s+[A-Z]\.?)?\s+[A-Z][a-zA-Z'\-]{1,20})"
+        role_pat = r"((?:Co-?[Ff]ounder(?:\s+and\s+(?:Group\s+)?)?)?(?:Group\s+)?(?:CEO|CTO|CISO|COO|CFO|Founder|Managing Director|Chief Executive|Chief Technology Officer))"
+        for raw_title in titles:
+            title = str(raw_title or "").strip()
+            if brand_low not in title.lower():
+                continue
+            # Strip trailing " - Publication Name"
+            headline = re.sub(r"\s+[-–—]\s+[^-–—]{2,45}$", "", title).strip()
+            m1 = re.match(rf"^{name_pat}\s*[-–—,:]\s*({role_pat}[^,\-–—]*)", headline)
+            if m1:
+                _add(m1.group(1), m1.group(2).strip())
+                continue
+            m2 = re.search(rf"\b{re.escape(brand)}(?:'s|’s)?\s+{role_pat}\s+{name_pat}\b", headline, re.I)
+            if m2:
+                _add(m2.group(2), m2.group(1).strip())
+                continue
+            m3 = re.search(rf"\b{name_pat},\s*{role_pat}\s+(?:of|at)\s+{re.escape(brand)}\b", headline, re.I)
+            if m3:
+                _add(m3.group(1), m3.group(2).strip())
+        return people[:10]
+
+    async def collect_news_rss_people(self, domain: str) -> Dict[str, Any]:
+        """Free zero-key official Google News RSS executive/founder headline extractor."""
+        clean = validate_domain(domain)
+        if is_reserved_test_domain(clean):
+            return {"source": "google_news_rss", "status": "skipped", "people": [], "emails": []}
+        brand = clean.split(".")[0]
+        if len(brand) < 3:
+            return {"source": "google_news_rss", "status": "skipped", "people": [], "emails": []}
+        try:
+            q = quote(f'"{brand}" (CEO OR founder OR CTO OR CISO)')
+            url = f"https://news.google.com/rss/search?q={q}&hl=en-US&gl=US&ceid=US:en"
+            async with httpx.AsyncClient(timeout=4.0, follow_redirects=True) as client:
+                resp = await client.get(url, headers={"User-Agent": "Oranfe/1.2"})
+                if resp.status_code != 200 or "<rss" not in resp.text:
+                    return {"source": "google_news_rss", "status": "degraded", "people": [], "emails": []}
+                root = ET.fromstring(resp.text)
+                titles = [it.findtext("title") or "" for it in root.findall(".//item")[:15]]
+                people = self._extract_names_from_news_titles(titles, brand)
+                return {"source": "google_news_rss", "status": "ok", "people": people, "emails": []}
+        except Exception:
+            return {"source": "google_news_rss", "status": "unavailable", "people": [], "emails": []}
+
     async def query_hunter_domain(self, domain: str) -> Dict[str, Any]:
         """Optional free-tier Hunter.io Domain Search (50 free credits/mo — full names, roles, emails & pattern)."""
         if not self.hunter_key:
@@ -609,10 +755,12 @@ class PeopleAndStaffOSINT:
         for blob in (seed_blobs or []):
             seed_emails.update(self._clean_domain_emails(str(blob), clean))
 
-        web_res, pgp_res, gh_res, hunter_res, tomba_res, brave_res = await asyncio.gather(
+        web_res, pgp_res, gh_res, wiki_res, news_res, hunter_res, tomba_res, brave_res = await asyncio.gather(
             self.collect_website_people(clean),
             self.collect_pgp_people(clean),
             self.collect_github_people(clean),
+            self.collect_wikipedia_people(clean),
+            self.collect_news_rss_people(clean),
             self.query_hunter_domain(clean),
             self.query_tomba_domain(clean),
             self.query_brave_staff(clean),
@@ -624,7 +772,7 @@ class PeopleAndStaffOSINT:
         sources_used: List[str] = []
         pattern = ""
 
-        for res in (hunter_res, tomba_res, brave_res, web_res, pgp_res, gh_res):
+        for res in (hunter_res, tomba_res, brave_res, wiki_res, news_res, web_res, pgp_res, gh_res):
             if not isinstance(res, dict):
                 continue
             if res.get("status") == "ok":

@@ -514,6 +514,13 @@ def test_hudson_rock_normalizes_stealer_families_urls_and_third_party_staff():
         "stealers": [],
         "last_employee_compromised": "1970-01-01T00:00:00.000Z",
         "last_user_compromised": "2025-06-04T13:38:10.000Z",
+        "employeePasswords": {
+            "totalPass": 0,
+            "too_weak": {"qty": 0, "perc": 0},
+            "weak": {"qty": 0, "perc": 0},
+            "medium": {"qty": 0, "perc": 0},
+            "strong": {"qty": 0, "perc": 0},
+        },
         "userPasswords": {
             "totalPass": 3,
             "too_weak": {"qty": 0, "perc": 0},
@@ -546,6 +553,7 @@ def test_hudson_rock_normalizes_stealer_families_urls_and_third_party_staff():
     assert res["third_party_domains"] == ["vendor-portal.ng (2)"]
     assert res["last_employee_compromised"] == ""
     assert res["last_user_compromised"] == "2025-06-04"
+    assert res["employee_password_strength"] == ""
     assert res["user_password_strength"] == "3 total · strong: 3 (100%)"
     assert "https://sso.acme.ng/login (3 hit(s))" in res["urls"]
     assert "Third-party staff (2)" in res["attribution_note"]
@@ -708,6 +716,7 @@ def test_people_osint_extracts_names_and_emails_from_html_pgp_hunter_tomba_and_b
       </script>
     </head><body>
       <div><h3>Ayomide Daniels</h3><p>Co-Founder &amp; Head of Technology</p></div>
+      <input type="email" placeholder="john@cybercorp.ng" />
       <a href="mailto:info@cybercorp.ng">info@cybercorp.ng</a>
     </body></html>
     """
@@ -716,6 +725,22 @@ def test_people_osint_extracts_names_and_emails_from_html_pgp_hunter_tomba_and_b
     assert "Adetokunbo Omotosho" in names
     assert "Ayomide Daniels" in names
     assert emails == ["info@cybercorp.ng"]
+    assert "john@cybercorp.ng" not in emails
+
+    # Wikipedia & Google News RSS zero-key executive extractors
+    wiki_people = PeopleAndStaffOSINT._extract_names_from_wiki_text(
+        "| founder = [[Shola Akinlade]], [[Ezra Olubi]]\n",
+        "Paystack was founded in 2015 by Shola Akinlade and Ezra Olubi.",
+    )
+    assert {p["name"] for p in wiki_people} == {"Shola Akinlade", "Ezra Olubi"}
+    news_people = PeopleAndStaffOSINT._extract_names_from_news_titles(
+        [
+            "Tosin Eniolorunda - Co-founder and Group CEO, Moniepoint Group - yespress.io",
+            "Moniepoint CEO Tosin Eniolorunda speaks on fintech growth - TechCabal",
+        ],
+        "Moniepoint",
+    )
+    assert [p["name"] for p in news_people] == ["Tosin Eniolorunda"]
     assert generate_candidate_emails("Adetokunbo Omotosho", "cybercorp.ng", "{first}.{last}")[0] == "adetokunbo.omotosho@cybercorp.ng"
 
     # PGP HKP uid name + email extraction
