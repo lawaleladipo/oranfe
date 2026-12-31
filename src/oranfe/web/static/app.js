@@ -176,6 +176,33 @@
     });
   }
 
+  // --- Search box polish: example fills, "/" to focus, rotating placeholder ---
+  const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  document.querySelectorAll(".try-btn[data-fill]").forEach((b) => {
+    b.addEventListener("click", () => {
+      if (!omnibarInput) return;
+      omnibarInput.value = b.dataset.fill;
+      omnibarInput.dispatchEvent(new Event("input"));
+      omnibarInput.focus();
+    });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+    e.preventDefault();
+    if (omnibarInput) omnibarInput.focus();
+  });
+  if (omnibarInput && !reduceMotion) {
+    const hints = ["name@company.com", "company.com", "8.8.8.8", "@username", "+2348012345678"];
+    let hi = 0;
+    setInterval(() => {
+      if (document.activeElement === omnibarInput || omnibarInput.value) return;
+      hi = (hi + 1) % hints.length;
+      omnibarInput.placeholder = hints[hi];
+    }, 2600);
+  }
+
   let latestScanPayload = null;
   const rawToggleBtn = document.getElementById("btn-toggle-raw");
   if (rawToggleBtn) {
@@ -185,20 +212,63 @@
       const showingRaw = !rawPre.classList.contains("hidden");
       rawPre.classList.toggle("hidden", showingRaw);
       structDiv.classList.toggle("hidden", !showingRaw);
-      rawToggleBtn.textContent = showingRaw ? "Pretty-print JSON" : "Structured View";
+      rawToggleBtn.textContent = showingRaw ? "Raw" : "Report";
       if (!showingRaw && latestScanPayload) {
         rawPre.textContent = JSON.stringify(latestScanPayload, null, 2);
       }
     });
   }
 
-  function updateRiskMeter(score, sev) {
-    const fill = document.getElementById("risk-meter-fill");
-    if (!fill) return;
-    const pct = Math.max(4, Math.min(100, Number(score) || 0));
-    fill.style.width = `${pct}%`;
-    const colorMap = { critical: "#ef4444", high: "#f97316", medium: "#eab308", low: "#38bdf8", info: "#22c55e" };
-    fill.style.background = colorMap[String(sev || "info").toLowerCase()] || "#22c55e";
+  // --- Report: score, severity bar, grouped findings ---
+  const SEVERITIES = ["critical", "high", "medium", "low", "info"];
+  const TYPE_LABEL = {
+    individual: "Person check", organization: "Organisation scan", brand: "Brand lookalikes",
+    staff_audit: "Staff audit", infrastructure: "IP exposure", threat_intel: "Threat intel",
+    pii_scan: "Text scan", darkweb_crawl: "Crawl",
+  };
+
+  function countUp(el, to) {
+    if (reduceMotion || !el) { if (el) el.textContent = String(to); return; }
+    const start = performance.now();
+    const dur = 700;
+    function frame(now) {
+      const t = Math.min(1, (now - start) / dur);
+      el.textContent = String(Math.round(to * (1 - Math.pow(1 - t, 3))));
+      if (t < 1) requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function updateRiskMeter(score, sev, findings) {
+    const s = String(sev || "info").toLowerCase();
+    const label = document.getElementById("score-label");
+    const bar = document.getElementById("score-bar");
+    const legend = document.getElementById("score-legend");
+    countUp(document.getElementById("score-value"), Math.max(0, Math.min(100, Number(score) || 0)));
+    if (label) {
+      label.textContent = (findings && findings.length) ? s : "clear";
+      label.className = `score-label sev-${(findings && findings.length) ? s : "ok"}`;
+    }
+    if (!bar) return;
+    const counts = {};
+    (findings || []).forEach((f) => { const k = String(f.severity || "info").toLowerCase(); counts[k] = (counts[k] || 0) + 1; });
+    bar.replaceChildren();
+    SEVERITIES.forEach((k) => {
+      if (!counts[k]) return;
+      const seg = document.createElement("span");
+      seg.className = `sev-${k}`;
+      seg.style.flexGrow = String(counts[k]);
+      bar.appendChild(seg);
+    });
+    if (!bar.children.length) {
+      const seg = document.createElement("span");
+      seg.className = "empty";
+      bar.appendChild(seg);
+    }
+    if (legend) {
+      const parts = SEVERITIES.filter((k) => counts[k]).map((k) => `${counts[k]} ${k}`);
+      legend.textContent = parts.length ? parts.join(" · ") : "No exposure found";
+    }
   }
 
   // --- Health & Golden Signals Telemetry ---
@@ -295,59 +365,65 @@
       panel.textContent = "No AI analysis available yet.";
       return;
     }
-    const stepsHtml = (ai.remediation_steps || [])
-      .map(
-        (s) => `
+    const steps = ai.remediation_steps || [];
+    const [first, ...rest] = steps;
+    const stepHtml = (s) => `
         <li>
-          <strong>[${esc(s.priority)}] ${esc(s.action)}</strong><br>
-          <span class="small muted">${esc(s.rationale)}</span>
-          ${s.source_url ? `<div><a class="small" href="${esc(s.source_url)}" target="_blank" rel="noopener noreferrer">Verified Reference &nearr;</a></div>` : ""}
-        </li>`
-      )
-      .join("");
-    const uncHtml = (ai.uncertainties || []).map((u) => `<li class="small muted">${esc(u)}</li>`).join("");
-    const flagsHtml = (ai.guardrail_flags || []).length
-      ? `<p class="small"><span class="badge badge-medium">Guardrails</span> ${esc(ai.guardrail_flags.join(", "))}</p>`
+          <strong>[${esc(s.priority)}] ${esc(s.action)}</strong>
+          <p>${esc(s.rationale)}</p>
+          ${s.source_url ? `<a class="small" href="${esc(s.source_url)}" target="_blank" rel="noopener noreferrer">Reference &nearr;</a>` : ""}
+        </li>`;
+    const firstHtml = first
+      ? `<div class="first-step">
+           <p class="eyebrow">Start here</p>
+           <strong>[${esc(first.priority)}] ${esc(first.action)}</strong>
+           <p>${esc(first.rationale)}</p>
+           ${first.source_url ? `<a class="small" href="${esc(first.source_url)}" target="_blank" rel="noopener noreferrer">Reference &nearr;</a>` : ""}
+         </div>`
+      : '<p class="muted">No urgent remediation required.</p>';
+    const moreHtml = rest.length
+      ? `<details><summary>${rest.length} more recommended step${rest.length === 1 ? "" : "s"}</summary><ol>${rest.map(stepHtml).join("")}</ol></details>`
       : "";
-    panel.innerHTML = `
-      <div class="row-between">
-        <strong>Risk Score: ${esc(ai.risk_score)}/100</strong>
-        ${badge(ai.severity)}
-      </div>
-      <p style="margin:8px 0;">${esc(ai.executive_summary)}</p>
-      <p class="small muted"><strong>Attack Path:</strong> ${esc(ai.attack_path_summary)}</p>
-      ${flagsHtml}
-      <h4 style="margin:10px 0 4px;">Grounded Remediation Steps</h4>
-      <ol style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:8px;">${stepsHtml || "<li>No urgent remediation required.</li>"}</ol>
-      ${uncHtml ? `<h4 style="margin:10px 0 4px;">Telemetry Boundaries</h4><ul style="margin:0;padding-left:18px;">${uncHtml}</ul>` : ""}
-      <p class="small muted" style="margin-top:10px;">Engine: <code>${esc(ai.ai_meta && ai.ai_meta.provider)}</code> · Model: <code>${esc(ai.ai_meta && ai.ai_meta.model)}</code> (${esc(ai.ai_meta && ai.ai_meta.latency_ms)} ms)</p>
-    `;
+    const unc = (ai.uncertainties || []).map((u) => `<li>${esc(u)}</li>`).join("");
+    const flags = (ai.guardrail_flags || []).length ? `<li>Guardrails: ${esc(ai.guardrail_flags.join(", "))}</li>` : "";
+    const meta = ai.ai_meta || {};
+    const howHtml = `<details><summary>How this was assessed</summary>
+        ${ai.attack_path_summary ? `<p class="small muted"><strong>Attack path.</strong> ${esc(ai.attack_path_summary)}</p>` : ""}
+        <ul>${unc}${flags}<li>Engine: ${esc(meta.provider)} · ${esc(meta.model)} · ${esc(meta.latency_ms)} ms</li></ul>
+      </details>`;
+    panel.innerHTML = `<p class="lead">${esc(ai.executive_summary)}</p>${firstHtml}${moreHtml}${howHtml}`;
     if (fbRow) fbRow.classList.remove("hidden");
   }
 
   function renderFindings(findings) {
-    const tbody = document.getElementById("findings-tbody");
-    if (!tbody) return;
+    const list = document.getElementById("findings-list");
+    if (!list) return;
     if (!findings || !findings.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="muted">No exposure findings discovered in this scan.</td></tr>';
+      list.innerHTML = '<p class="f-empty">Nothing found. No exposure was discovered in this scan.</p>';
       return;
     }
-    tbody.innerHTML = findings
-      .map(
-        (f) => `
-      <tr>
-        <td>${badge(f.severity)}</td>
-        <td><code>${esc(f.category)}</code></td>
-        <td><code>${esc(f.collector)}</code></td>
-        <td>
-          ${esc(f.title)}
-          ${f.source_url ? `<div><a class="small" href="${esc(f.source_url)}" target="_blank" rel="noopener noreferrer">Source &nearr;</a></div>` : ""}
-        </td>
-        <td><code>${esc(f.normalized_value)}</code></td>
-        <td><span class="small muted">${esc(f.confidence)}</span></td>
-      </tr>`
-      )
+    const groups = SEVERITIES.map((sev) => [sev, findings.filter((f) => String(f.severity || "info").toLowerCase() === sev)]).filter(([, items]) => items.length);
+    list.innerHTML = groups
+      .map(([sev, items]) => `
+        <h4 class="f-group sev-${sev}">${sev} · ${items.length}</h4>
+        ${items.map((f) => `
+          <details class="finding">
+            <summary><span class="f-title">${esc(f.title)}</span><span class="f-src">${esc(f.collector)}</span></summary>
+            <dl class="f-body">
+              <dt>Entity</dt><dd><code>${esc(f.normalized_value)}</code></dd>
+              <dt>Category</dt><dd>${esc(f.category)}</dd>
+              <dt>Confidence</dt><dd>${esc(f.confidence)}</dd>
+              ${f.source_url ? `<dt>Source</dt><dd><a href="${esc(f.source_url)}" target="_blank" rel="noopener noreferrer">${esc(f.source_url)} &nearr;</a></dd>` : ""}
+            </dl>
+          </details>`).join("")}`)
       .join("");
+  }
+
+  function setReportHeader(job) {
+    const title = document.getElementById("scan-title");
+    const meta = document.getElementById("scan-meta");
+    if (title) title.textContent = job.target || job.id;
+    if (meta) meta.textContent = `${TYPE_LABEL[job.scan_type] || job.scan_type} · ${job.status}`;
   }
 
   async function loadScanDetails(jobId) {
@@ -360,9 +436,8 @@
     const res = await apiJson(`/api/v1/scans/${encodeURIComponent(jobId)}`);
     latestScanPayload = res.data;
     const job = res.data.job;
-    document.getElementById("scan-title").textContent = `${job.id} (${job.scan_type})`;
-    document.getElementById("scan-meta").textContent = `${job.target} · ${job.status} · risk ${job.risk_score}/100`;
-    updateRiskMeter(job.risk_score, job.severity);
+    setReportHeader(job);
+    updateRiskMeter(job.risk_score, job.severity, res.data.findings || []);
     renderFindings(res.data.findings);
     renderAiAnalysis(job.ai_analysis);
   }
@@ -375,8 +450,13 @@
     const ws = document.getElementById("scan-workspace");
     ws.classList.remove("hidden");
     document.getElementById("sse-log").innerHTML = "";
-    document.getElementById("ai-panel").textContent = "Streaming live collectors…";
-    document.getElementById("findings-tbody").innerHTML = '<tr><td colspan="6" class="muted">Collecting telemetry…</td></tr>';
+    document.getElementById("ai-panel").innerHTML = '<div class="skeleton" aria-label="Scanning"><i></i><i></i><i></i></div>';
+    document.getElementById("findings-list").innerHTML = "";
+    document.getElementById("score-value").textContent = "0";
+    document.getElementById("score-label").textContent = "scanning";
+    document.getElementById("score-label").className = "score-label";
+    document.getElementById("score-bar").replaceChildren();
+    document.getElementById("score-legend").textContent = "";
     document.getElementById("ai-feedback-row").classList.add("hidden");
 
     const idemKey = `ui_${Date.now()}_${Math.random().toString(16).slice(2, 8)}`;
@@ -412,8 +492,7 @@
     }
     const job = res.data.job;
     currentJobId = job.id;
-    document.getElementById("scan-title").textContent = `Scan ${job.id} (${job.scan_type})`;
-    document.getElementById("scan-meta").textContent = `Target: ${job.target} · Status: ${job.status}`;
+    setReportHeader(job);
     document.getElementById("export-md").href = `/api/v1/scans/${encodeURIComponent(job.id)}/export?format=markdown`;
     document.getElementById("export-csv").href = `/api/v1/scans/${encodeURIComponent(job.id)}/export?format=csv`;
     document.getElementById("export-json").href = `/api/v1/scans/${encodeURIComponent(job.id)}/export?format=json`;
@@ -422,7 +501,7 @@
     // Serverless mode completes inline — render immediately without waiting on cross-container SSE
     if (job.status === "completed") {
       latestScanPayload = res.data;
-      updateRiskMeter(job.risk_score, job.severity);
+      updateRiskMeter(job.risk_score, job.severity, res.data.findings || []);
       appendSseLine("scan_completed", `Risk ${job.risk_score}/100 · Completed inline`);
       renderFindings(res.data.findings || []);
       renderAiAnalysis(job.ai_analysis);

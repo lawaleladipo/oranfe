@@ -122,7 +122,8 @@ def test_vercel_asgi_path_restore_handles_root_api_static_and_query_params():
         # 1. Bare /api/index and /api/index/ map cleanly to home HTML
         bare = client.get("/api/index")
         assert bare.status_code == 200
-        assert "Know what leaked before attackers do." in bare.text
+        # headline is split by markup (<em>, <br>) so assert on the page title, which carries it whole
+        assert "Know what leaked before attackers do" in bare.text
 
         bare_slash = client.get("/api/index/")
         assert bare_slash.status_code == 200

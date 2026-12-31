@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Editorial redesign (branch `redesign`):** serif display type with an ember accent, light/dark by system preference, a keyboard-first search box (`/` to focus, rotating hints, one-click examples), tools as a numbered index with animated accordions, and scan results as a report: large animated score, severity bar, "Start here" first remediation step, findings grouped by severity. System fonts only, transform/opacity-only motion, `prefers-reduced-motion` respected, no new dependencies.
 - **Renamed Omni-Scraper to Oranfe** (after the Ifẹ̀ sky-fire deity). Package is now `oranfe`, CLI is `oranfe`, env vars are `ORANFE_*`, workspace cookie is `oranfe_ws`, new API keys use `oranfe_live_`, and new DNS TXT challenges use `oranfe-verify=` on `_oranfe-verify.<domain>`.
 - **Backward compatible:** `OMNI_*` env vars, the `omni_ws` cookie, existing `omni_live_` keys, `_omni-verify` TXT records, and the `omni-scraper` CLI alias still work. The database file name (`omni_scraper.db`) and Docker volume (`omni_data`) are unchanged so existing data is kept.
 - **Security fixes:** API-key creation requires `org_admin` and cannot exceed the caller's role; rate limiting no longer keys on the unauthenticated `X-API-Key` header; `/docs`, `/redoc` and `/openapi.json` are disabled in production; HEAD requests are supported; `/api/*` responses send `Cache-Control: no-store`.
