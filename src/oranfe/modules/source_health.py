@@ -15,6 +15,7 @@ NOT_ATTEMPTED_STATUSES = {"not_configured", "skipped", "unsupported", "skipped_i
 
 SOURCE_LABELS = {
     "hudson_rock": "Hudson Rock",
+    "hudson_rock_urls": "Hudson Rock URLs",
     "ransomware_live": "ransomware.live",
     "alienvault_otx": "AlienVault OTX",
     "abusech_urlhaus": "abuse.ch URLhaus",
@@ -32,6 +33,7 @@ SOURCE_LABELS = {
     "leakcheck": "LeakCheck",
     "dehashed": "DeHashed",
     "xposedornot": "XposedOrNot",
+    "xposedornot_domain": "XposedOrNot (domain)",
 }
 
 _MAX_DEPTH = 5

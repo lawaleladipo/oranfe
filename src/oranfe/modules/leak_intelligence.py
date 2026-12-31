@@ -850,6 +850,195 @@ class LeakIntelligenceEngine:
             "findings": findings,
         }
 
+    async def _query_xposedornot_domain(self, domain: str) -> Dict[str, Any]:
+        """Free zero-key XposedOrNot domain breach check (returns breaches affecting this corporate domain)."""
+        clean = (domain or "").strip().lower().rstrip(".")
+        cache_key = f"xon_domain:{clean}"
+
+        async def _load() -> Dict[str, Any]:
+            cb = self.circuits.get("xposedornot")
+
+            async def _req() -> Dict[str, Any]:
+                url = f"https://api.xposedornot.com/v1/breaches?domain={quote(clean)}"
+                async with httpx.AsyncClient(timeout=self.timeout) as client:
+                    resp = await client.get(url, headers={"User-Agent": "Oranfe/1.2"})
+                    if resp.status_code == 404:
+                        return {"provider": "xposedornot_domain", "status": "clean", "breaches": []}
+                    if resp.status_code >= 500 or resp.status_code == 429:
+                        resp.raise_for_status()
+                    if resp.status_code != 200:
+                        return {"provider": "xposedornot_domain", "status": "degraded", "breaches": []}
+                    raw = resp.json() or {}
+                    items = raw.get("exposedBreaches") or raw.get("ExposedBreaches") or []
+                    if not isinstance(items, list):
+                        items = []
+                    breaches = []
+                    for item in items[:15]:
+                        if not isinstance(item, dict):
+                            continue
+                        bname = str(item.get("breachID") or item.get("breach") or item.get("name") or "").strip()
+                        if not bname:
+                            continue
+                        exp_data = item.get("exposedData") or item.get("xposed_data") or []
+                        if isinstance(exp_data, str):
+                            exp_data = [p.strip() for p in re.split(r"[;,]+", exp_data) if p.strip()]
+                        breaches.append(
+                            {
+                                "breach_name": bname,
+                                "domain": str(item.get("domain") or clean),
+                                "breach_date": str(item.get("breachedDate") or item.get("xposed_date") or ""),
+                                "exposed_records": item.get("exposedRecords") or item.get("xposed_records"),
+                                "exposed_data": exp_data,
+                                "password_risk": str(item.get("passwordRisk") or item.get("password_risk") or "unknown").lower(),
+                                "details": str(item.get("exposureDescription") or item.get("details") or "")[:360],
+                            }
+                        )
+                    return {
+                        "provider": "xposedornot_domain",
+                        "status": "exposed" if breaches else "clean",
+                        "breaches": breaches,
+                    }
+
+            return await cb.call(_req)
+
+        try:
+            data, hit = await self.cache.get_or_load(cache_key, _load, ttl=900)
+            out = dict(data)
+            out["cache_hit"] = hit
+            return out
+        except Exception as exc:
+            logger.warning(f"XposedOrNot domain lookup degraded: {exc}")
+            return {"provider": "xposedornot_domain", "status": "unavailable", "breaches": []}
+
+    async def check_domain_staff_exposure(
+        self, domain: str, *, redact: bool = True
+    ) -> Dict[str, Any]:
+        """
+        Domain-level staff email & password exposure correlation (strictly redacted — never raw passwords):
+        1. XposedOrNot domain breach records (exposed data classes & password risk).
+        2. Local crawled dark-web / paste index search for `@<domain>` staff emails & combo leaks.
+        3. Optional Intelligence X domain paste/dark-web lookup (`INTELX_API_KEY`).
+        """
+        clean = (domain or "").strip().lower().rstrip(".")
+        xon_dom, intelx_res = await asyncio.gather(
+            self._query_xposedornot_domain(clean),
+            self._query_intelx(clean),
+        )
+
+        # Search local crawled dark-web / paste leaks for `@<domain>` staff emails & credential combos
+        local_staff_hits = (
+            self.storage.search_crawled_leaks(f"@{clean}", limit=30)
+            if self.storage
+            else []
+        )
+        findings: List[Dict[str, Any]] = []
+
+        for b in xon_dom.get("breaches") or []:
+            exp_data = b.get("exposed_data") or []
+            pw_risk = str(b.get("password_risk") or "unknown").lower()
+            has_pw = pw_risk in ("plaintext", "easytocrack") or any("password" in str(x).lower() for x in exp_data)
+            date_part = f" ({b['breach_date']})" if b.get("breach_date") else ""
+            data_part = f" — {', '.join(str(x) for x in exp_data[:4])}" if exp_data else ""
+            ev: Dict[str, Any] = {
+                "breach_name": b["breach_name"],
+                "domain": clean,
+                "breach_date": b.get("breach_date") or "",
+                "exposed_data": exp_data,
+                "password_risk": pw_risk,
+                "total_records": b.get("exposed_records"),
+                "details": b.get("details") or "",
+            }
+            if has_pw:
+                ev["password_guidance"] = (
+                    "Passwords or password hashes were exposed for this domain. Verify specific staff passwords "
+                    "privately via Tool 01 (Password check) and audit staff addresses via Tool 03 (Staff email audit)."
+                )
+            findings.append(
+                {
+                    "collector": "xposedornot_domain",
+                    "category": "breach",
+                    "severity": "critical" if pw_risk in ("plaintext", "easytocrack") else "high",
+                    "title": f"Domain Breach Record: {b['breach_name']}{date_part}{data_part}",
+                    "entity_type": "domain",
+                    "normalized_value": clean,
+                    "confidence": "verified",
+                    "evidence": ev,
+                }
+            )
+
+        if local_staff_hits:
+            sample_emails = sorted(
+                {
+                    mask_sensitive(str(h.get("indicator_value") or "").split(":")[0].strip().lower(), "email")
+                    if redact
+                    else str(h.get("indicator_value") or "").split(":")[0].strip().lower()
+                    for h in local_staff_hits
+                    if "@" in str(h.get("indicator_value") or "")
+                }
+            )[:15]
+            combo_hits = sum(
+                1 for h in local_staff_hits if str(h.get("indicator_type") or "") == "credential_combo"
+            )
+            findings.append(
+                {
+                    "collector": "crawled_leak_index",
+                    "category": "darkweb_leak",
+                    "severity": "critical",
+                    "title": (
+                        f"Staff Emails & Credentials for '@{clean}' Matched {len(local_staff_hits)} "
+                        f"Crawled Leak(s)" + (f" ({combo_hits} email:password combo(s))" if combo_hits else "")
+                    ),
+                    "entity_type": "domain",
+                    "normalized_value": clean,
+                    "source_url": local_staff_hits[0].get("url"),
+                    "confidence": "verified",
+                    "evidence": {
+                        "sample_staff_emails": sample_emails,
+                        "password_records_count": combo_hits,
+                        "password_guidance": (
+                            "Raw plaintext passwords are never displayed. Force IdP password resets and revoke "
+                            "active sessions for affected staff accounts immediately."
+                        ),
+                        "matches": [
+                            {
+                                "url": h.get("url"),
+                                "indicator_type": h.get("indicator_type"),
+                                "discovered_at": h.get("discovered_at"),
+                            }
+                            for h in local_staff_hits[:10]
+                        ],
+                    },
+                }
+            )
+
+        if intelx_res.get("records"):
+            findings.append(
+                {
+                    "collector": "intelx",
+                    "category": "darkweb_leak",
+                    "severity": "critical",
+                    "title": f"Intelligence X Domain Paste / Dark-Web Staff Records ({len(intelx_res['records'])})",
+                    "entity_type": "domain",
+                    "normalized_value": clean,
+                    "source_url": "https://intelx.io/",
+                    "confidence": "verified",
+                    "evidence": {"records": intelx_res["records"][:10]},
+                }
+            )
+
+        return {
+            "domain": clean,
+            "exposed": bool(findings),
+            "domain_breach_count": len(xon_dom.get("breaches") or []),
+            "local_staff_leak_hits": len(local_staff_hits),
+            "providers": {
+                "xposedornot_domain": xon_dom.get("status"),
+                "intelx": intelx_res.get("status"),
+                "crawled_leak_index": f"{len(local_staff_hits)}_hits",
+            },
+            "findings": findings,
+        }
+
     async def audit_staff_emails(
         self,
         emails: List[str],

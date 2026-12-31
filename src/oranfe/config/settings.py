@@ -2,9 +2,26 @@ import os
 import secrets
 from pathlib import Path
 from typing import Any, Dict
+from urllib.parse import urlparse
 
 import yaml
 from dotenv import load_dotenv
+
+
+def safe_https_origin(raw: str) -> str:
+    """Return scheme://host[:port] for a plain https URL, else '' (blocks javascript:, http:, creds, junk)."""
+    value = (raw or "").strip()
+    try:
+        parsed = urlparse(value)
+    except ValueError:
+        return ""
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+        return ""
+    if any(ch in value for ch in ' \t\r\n"\'<>\\'):
+        return ""
+    host = parsed.hostname.lower()
+    port = f":{parsed.port}" if parsed.port else ""
+    return f"https://{host}{port}"
 
 
 class Config:
@@ -154,14 +171,21 @@ class Config:
             )
 
         # KòbòGuard Ecosystem Bridge overrides (scam handoff, shared reputation ledger & Telegram Domain Watch)
-        self.config["koboguard"]["app_url"] = os.getenv(
-            "KOBOGUARD_APP_URL",
-            self.config["koboguard"].get("app_url", "https://koboguard.app"),
-        ).rstrip("/")
-        self.config["koboguard"]["api_url"] = os.getenv(
-            "KOBOGUARD_API_URL",
-            self.config["koboguard"].get("api_url", ""),
-        ).rstrip("/")
+        # Honor ORANFE_KOBOGUARD_URL or KOBOGUARD_APP_URL; explicit empty value disables the handoff.
+        kobo_env = os.getenv("ORANFE_KOBOGUARD_URL")
+        if kobo_env is None:
+            kobo_env = os.getenv("KOBOGUARD_APP_URL")
+        raw_kobo = (
+            self.config["koboguard"].get("app_url", "https://koboguard.vercel.app")
+            if kobo_env is None
+            else kobo_env
+        )
+        safe_kobo = safe_https_origin(raw_kobo)
+        self.config["koboguard"]["app_url"] = safe_kobo
+        self.config["platform"]["koboguard_url"] = safe_kobo
+        self.config["koboguard"]["api_url"] = safe_https_origin(
+            os.getenv("KOBOGUARD_API_URL", self.config["koboguard"].get("api_url", ""))
+        )
         self.config["koboguard"]["bridge_token"] = os.getenv(
             "KOBOGUARD_BRIDGE_TOKEN",
             self.config["koboguard"].get("bridge_token", ""),

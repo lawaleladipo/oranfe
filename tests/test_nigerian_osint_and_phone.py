@@ -427,3 +427,55 @@ def test_hudson_rock_free_cybercrime_tools_suite(monkeypatch):
             assert r2.status_code == 202
             assert r2.json()["data"]["job"]["status"] == "completed"
             assert r2.json()["data"]["job"]["risk_score"] >= 30
+
+
+def test_domain_search_includes_staff_email_and_password_exposure_redacted():
+    storage = Storage(db_path=":memory:")
+    storage.index_crawled_leak(
+        org_id="org_public",
+        url="http://darkpaste123.onion/acme-staff",
+        content_sha256="abc999",
+        indicator_type="credential_combo",
+        indicator_value="finance@acme.com:SuperSecretPass99!",
+        domain_hint="acme.com",
+        snippet="finance@acme.com combo leak",
+    )
+    engine = LeakIntelligenceEngine(storage=storage)
+    with (
+        patch.object(
+            engine,
+            "_query_xposedornot_domain",
+            new=AsyncMock(
+                return_value={
+                    "provider": "xposedornot_domain",
+                    "status": "exposed",
+                    "breaches": [
+                        {
+                            "breach_name": "AcmePortal2024",
+                            "domain": "acme.com",
+                            "breach_date": "2024",
+                            "exposed_records": 4200,
+                            "exposed_data": ["Email addresses", "Passwords"],
+                            "password_risk": "easytocrack",
+                            "details": "Exposed staff emails and password hashes.",
+                        }
+                    ],
+                }
+            ),
+        ),
+        patch.object(
+            engine,
+            "_query_intelx",
+            new=AsyncMock(return_value={"provider": "intelx", "status": "not_configured", "records": []}),
+        ),
+    ):
+        res = asyncio.run(engine.check_domain_staff_exposure("acme.com", redact=True))
+        assert res["exposed"] is True
+        assert res["domain_breach_count"] == 1
+        assert res["local_staff_leak_hits"] == 1
+        # Must expose masked staff email & password-risk counts while NEVER leaking raw plaintext password
+        blob = str(res)
+        assert "SuperSecretPass99!" not in blob
+        assert "fi***@acme.com" in blob
+        assert any(f["collector"] == "xposedornot_domain" and f["severity"] == "critical" for f in res["findings"])
+        assert any(f["collector"] == "crawled_leak_index" and f["evidence"]["password_records_count"] == 1 for f in res["findings"])

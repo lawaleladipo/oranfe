@@ -71,7 +71,10 @@ KOBOGUARD_NIGERIAN_INSTITUTIONS: List[Dict[str, str]] = [
 
 
 def get_koboguard_app_url() -> str:
-    return str(config.get("koboguard.app_url", "https://koboguard.app") or "https://koboguard.app").rstrip("/")
+    val = config.get("platform.koboguard_url")
+    if val is None:
+        val = config.get("koboguard.app_url", "https://koboguard.vercel.app")
+    return str(val or "").rstrip("/")
 
 
 class KoboGuardReputationClient:

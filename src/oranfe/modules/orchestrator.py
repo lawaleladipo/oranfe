@@ -295,20 +295,23 @@ class OSINTOrchestrator:
         include_brand = bool(options.get("include_brand_radar", True))
         dom_task = self.domain_osint.full_domain_osint(clean)
         feeds_task = self.threat_feeds.enrich_indicator(clean, kind="domain", redact=redact)
+        staff_leak_task = self.leak_engine.check_domain_staff_exposure(clean, redact=redact)
         kobo_task = self.koboguard_rep.lookup(clean, kind="link")
         brand_task = (
             self.brand_radar.scan_brand(clean, max_candidates=int(options.get("max_lookalikes", 25)))
             if include_brand
             else asyncio.sleep(0, result=None)
         )
-        dom_res, feeds_res, kobo_res, brand_res = await asyncio.gather(
-            dom_task, feeds_task, kobo_task, brand_task
+        dom_res, feeds_res, staff_leak_res, kobo_res, brand_res = await asyncio.gather(
+            dom_task, feeds_task, staff_leak_task, kobo_task, brand_task
         )
         self._emit(job_id, "collector_completed", {"collector": "domain_osint"})
         self._emit(job_id, "collector_completed", {"collector": "threat_feeds_domain"})
+        self._emit(job_id, "collector_completed", {"collector": "staff_credential_exposure"})
 
         findings: List[Dict[str, Any]] = list(dom_res.get("findings", []))
         findings.extend(feeds_res.get("findings", []))
+        findings.extend(staff_leak_res.get("findings", []))
         if kobo_res.get("flagged"):
             findings.append(
                 {
@@ -335,6 +338,7 @@ class OSINTOrchestrator:
             "http_security": dom_res.get("http_security"),
             "github_leaks": dom_res.get("github_leaks"),
             "threat_feeds": feeds_res.get("feeds", {}),
+            "staff_credential_exposure": {k: v for k, v in staff_leak_res.items() if k != "findings"},
         }
 
         if brand_res:

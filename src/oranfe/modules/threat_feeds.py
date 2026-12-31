@@ -265,6 +265,9 @@ class ThreatFeedsEngine:
                     total_user_svcs = int(raw.get("totalUserServices", 0) or 0)
                     stealer_families = raw.get("stealerFamilies") or {}
                     applications = raw.get("applications") or []
+                    stats = raw.get("stats") if isinstance(raw.get("stats"), dict) else {}
+                    emp_pw_stats = raw.get("employee_passwords") or stats.get("employees_passwords") or {}
+                    user_pw_stats = raw.get("user_passwords") or stats.get("users_passwords") or {}
                     compromised = bool(stealers or employees > 0 or users > 0 or third_parties > 0)
                     safe_stealers = [
                         {
@@ -288,6 +291,8 @@ class ThreatFeedsEngine:
                         "total_corporate_services": total_corp_svcs,
                         "total_user_services": total_user_svcs,
                         "stealer_families": stealer_families if isinstance(stealer_families, dict) else {},
+                        "employee_password_strength": emp_pw_stats if isinstance(emp_pw_stats, dict) else {},
+                        "user_password_strength": user_pw_stats if isinstance(user_pw_stats, dict) else {},
                         "applications": applications[:15] if isinstance(applications, list) else [],
                         "last_employee_compromised": raw.get("last_employee_compromised") or "",
                         "last_user_compromised": raw.get("last_user_compromised") or "",
@@ -1340,13 +1345,23 @@ class ThreatFeedsEngine:
                     raw = resp.json() or {}
                     entries = raw.get("entries") or []
                     dbs = sorted({str(e.get("database_name") or "Unknown") for e in entries})
-                    has_password_exposure = any(e.get("password") or e.get("hashed_password") for e in entries)
-                    # NEVER return plaintext passwords — strictly aggregate counts & database names!
+                    pw_records = sum(1 for e in entries if e.get("password") or e.get("hashed_password"))
+                    has_password_exposure = pw_records > 0
+                    sample_staff_emails = sorted(
+                        {
+                            mask_sensitive(str(e.get("email")).strip().lower(), "email")
+                            for e in entries
+                            if e.get("email") and "@" in str(e.get("email"))
+                        }
+                    )[:15]
+                    # NEVER return plaintext passwords — strictly masked emails, counts & database names!
                     return {
                         "provider": "dehashed",
                         "status": "exposed" if entries else "clean",
                         "total": int(raw.get("total", len(entries)) or 0),
                         "databases": dbs[:25],
+                        "sample_staff_emails": sample_staff_emails,
+                        "password_records_count": pw_records,
                         "password_material_exposed": has_password_exposure,
                         "source_url": "https://dehashed.com/",
                     }
@@ -1403,7 +1418,7 @@ class ThreatFeedsEngine:
                 "censys": cen,
             }
         elif detected == "domain":
-            hr, hr_urls, rl, otx, urlh, tf, vt, st = await asyncio.gather(
+            hr, hr_urls, rl, otx, urlh, tf, vt, st, lc, dh = await asyncio.gather(
                 self.query_hudson_rock(clean, "domain"),
                 self.query_hudson_rock_urls(clean),
                 self.query_ransomware_live(clean),
@@ -1412,6 +1427,8 @@ class ThreatFeedsEngine:
                 self.query_abusech_threatfox(clean),
                 self.query_virustotal(clean, "domain"),
                 self.query_securitytrails(clean),
+                self.query_leakcheck(clean, "domain"),
+                self.query_dehashed(clean, "domain"),
             )
             feeds = {
                 "hudson_rock": hr,
@@ -1422,6 +1439,8 @@ class ThreatFeedsEngine:
                 "abusech_threatfox": tf,
                 "virustotal": vt,
                 "securitytrails": st,
+                "leakcheck": lc,
+                "dehashed": dh,
             }
         elif detected == "email":
             hr, lc, dh = await asyncio.gather(
@@ -1620,12 +1639,20 @@ class ThreatFeedsEngine:
 
         dh_data = feeds.get("dehashed") or {}
         if dh_data.get("status") == "exposed":
+            pw_note = (
+                f" (including {dh_data.get('password_records_count', 0)} record(s) with password hashes/credentials)"
+                if dh_data.get("password_material_exposed")
+                else ""
+            )
             findings.append(
                 {
                     "collector": "dehashed",
                     "category": "breach",
                     "severity": "critical" if dh_data.get("password_material_exposed") else "high",
-                    "title": f"DeHashed Matched {dh_data.get('total', 0)} Breach Record(s) across {len(dh_data.get('databases', []))} Database(s)",
+                    "title": (
+                        f"DeHashed Matched {dh_data.get('total', 0)} Staff/Credential Breach Record(s) across "
+                        f"{len(dh_data.get('databases', []))} Database(s){pw_note}"
+                    ),
                     "entity_type": detected,
                     "normalized_value": display,
                     "source_url": dh_data.get("source_url"),

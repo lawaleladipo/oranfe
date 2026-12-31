@@ -4,7 +4,7 @@
 
   let activeEventSource = null;
   let currentJobId = null;
-  let koboguardUrl = "https://koboguard.app";
+  let koboguardUrl = "https://koboguard.vercel.app";
   let turnstileEnabled = false;
   let turnstileSiteKey = "";
   let scanWidgetId = undefined;
@@ -67,10 +67,10 @@
   async function loadPublicConfig() {
     try {
       const cfg = await apiJson("/api/v1/config/public");
-      if (cfg.data && cfg.data.koboguard_url) {
-        koboguardUrl = String(cfg.data.koboguard_url).replace(/\/+$/, "");
+      if (cfg.data && "koboguard_url" in cfg.data) {
+        koboguardUrl = String(cfg.data.koboguard_url || "").replace(/\/+$/, "");
         const kgBtn = document.getElementById("btn-koboguard-open");
-        if (kgBtn) kgBtn.href = `${koboguardUrl}/`;
+        if (kgBtn && koboguardUrl) kgBtn.href = `${koboguardUrl}/`;
       }
       turnstileEnabled = Boolean(cfg.data.turnstile_enabled && cfg.data.turnstile_site_key);
       turnstileSiteKey = cfg.data.turnstile_site_key || "";
@@ -181,21 +181,29 @@
 
   function syncKoboGuardHandoff(raw, detected) {
     if (!koboHandoff) return;
-    const isHandoff = detected && detected.scanType === "koboguard_handoff";
+    const isHandoff = Boolean(koboguardUrl) && detected && detected.scanType === "koboguard_handoff";
     koboHandoff.classList.toggle("hidden", !isHandoff);
     if (!isHandoff) return;
     const kind = detected.opts && detected.opts.kind;
     if (koboHandoffCopy) {
       koboHandoffCopy.textContent =
         kind === "link"
-          ? "You pasted a website link. KòbòGuard checks Nigerian bank, fintech, telco & government phishing links and unmasks shorteners safely."
+          ? "You pasted a website link. KòbòGuard checks Nigerian bank, fintech, telco & government phishing links and unmasks shorteners safely (copied to clipboard, never placed in the URL)."
           : kind === "ussd"
           ? "You pasted a USSD call-forwarding code (*21* / *61* / *004*). KòbòGuard gives immediate ##002# rescue steps in English & Pidgin."
-          : "You pasted a message. Check it with KòbòGuard for Nigerian scams, fake bank alerts, or hijacks — or scan it in Oranfe for leaked API keys & PII.";
+          : "You pasted a message. Copy it and check with KòbòGuard for Nigerian scams, fake bank alerts, or hijacks — or scan it in Oranfe for leaked API keys & PII.";
     }
     if (koboOpenBtn) {
       koboOpenBtn.href = `${koboguardUrl}/`;
     }
+  }
+  if (koboOpenBtn && omnibarInput) {
+    koboOpenBtn.addEventListener("click", () => {
+      const raw = omnibarInput.value.trim();
+      if (raw && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(raw).catch(() => {});
+      }
+    });
   }
 
   if (omnibarInput && omnibarType) {
@@ -481,7 +489,21 @@
       add("Password risk", ev.password_risk, true);
     }
     add("Industry", ev.industry);
-    add("Leaked in", ev.breaches);
+    add("Leaked in", ev.breaches || ev.databases);
+    add("Affected staff emails", ev.sample_staff_emails, true);
+    if (ev.password_records_count) {
+      add("Password records", `${Number(ev.password_records_count).toLocaleString()} credential record(s) (redacted)`, true);
+    }
+    if (ev.total_records) {
+      add("Total records", Number(ev.total_records).toLocaleString());
+    }
+    if (ev.employee_password_strength && typeof ev.employee_password_strength === "object" && Object.keys(ev.employee_password_strength).length) {
+      const summaryPairs = Object.entries(ev.employee_password_strength)
+        .filter(([, v]) => v !== null && v !== undefined && v !== "")
+        .slice(0, 5)
+        .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`);
+      if (summaryPairs.length) add("Employee password stats", summaryPairs.join(" · "), true);
+    }
     add("Emergency recovery", ev.recovery_code);
     add("Matched codes", ev.matched_codes, true);
     add("Impersonated brand", ev.impersonated_brand);
@@ -715,10 +737,19 @@
     const note = document.getElementById("scan-note");
     if (note) {
       const phoneOnly = job.scan_type === "individual" && classifyOmnibar(job.target || "").label === "PHONE";
-      note.textContent = phoneOnly
-        ? "Checked offline carrier, region & line type, searched the local leak index, and queried any configured dark-web feeds (IntelX / DeHashed). Use the passive pivots below or search your linked email for public breach dumps."
-        : "";
-      note.classList.toggle("hidden", !phoneOnly);
+      const isOrgDomain = job.scan_type === "organization";
+      if (phoneOnly) {
+        note.textContent =
+          "Checked offline carrier, region & line type, searched the local leak index, and queried any configured dark-web feeds (IntelX / DeHashed). Use the passive pivots below or search your linked email for public breach dumps.";
+        note.classList.remove("hidden");
+      } else if (isOrgDomain) {
+        note.textContent =
+          "Domain scan includes staff email & password exposure checks (Hudson Rock infostealers, domain breaches, crawled @domain credential leaks, and configured DeHashed/LeakCheck feeds). Use Tool 03 for specific staff email audits or Tool 01 to test a password privately.";
+        note.classList.remove("hidden");
+      } else {
+        note.textContent = "";
+        note.classList.add("hidden");
+      }
     }
   }
 
