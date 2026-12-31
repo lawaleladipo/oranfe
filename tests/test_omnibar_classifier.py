@@ -53,6 +53,14 @@ def test_phone_numbers_in_common_formats_are_phones(value):
         ("handle_name", "USERNAME"),
         ("12345", "USERNAME"),  # too short to be a phone number
         ("contact me at 4111 1111 1111 1111", "PII / TEXT"),
+        ("AWS=AKIAIOSFODNN7EXAMPLE in production config", "PII / TEXT"),
+        ("https://opay-verify.xyz/bvn", "KOBOGUARD"),
+        ("http://bit.ly/3fakegrant", "KOBOGUARD"),
+        ("*21*08012345678#", "KOBOGUARD"),
+        ("Your GTBank account is restricted, click link to update BVN", "KOBOGUARD"),
+        ("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", "CRYPTO"),
+        ("0x742d35Cc6634C0532925a3b844Bc454e4438f44e", "CRYPTO"),
+        ("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", "CRYPTO"),
     ],
 )
 def test_other_inputs_are_not_mistaken_for_phones(value, expected):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Any, Dict, List
 
 from ..ai.analyst import AIExposureAnalyst, compute_deterministic_risk
@@ -17,13 +18,29 @@ from .alert_webhooks import AlertWebhookDispatcher
 from .async_web_crawler import AsyncWebCrawler
 from .brand_radar import BrandRadar
 from .domain_osint import DomainOSINTCollector
-from .identity_osint import UsernameFootprintCollector, analyze_phone_offline
+from .email_posture_report import NigerianEmailPostureReport
+from .identity_osint import UsernameFootprintCollector
 from .infra_osint import InfraOSINTCollector
+from .koboguard_bridge import (
+    CryptoWalletInspector,
+    KoboGuardReputationClient,
+    KoboGuardTelegramNotifier,
+)
 from .leak_intelligence import LeakIntelligenceEngine, validate_email
 from .pii_secret_scanner import scan_text_for_exposure
 from .threat_feeds import ThreatFeedsEngine, ransomware_finding_attrs
 
 logger = setup_logger(__name__)
+
+_PHONE_LIKE_RE = re.compile(r"^\+?[\d\s().-]+$")
+
+
+def _looks_like_phone(value: str) -> bool:
+    v = (value or "").strip()
+    if not v or not _PHONE_LIKE_RE.match(v):
+        return False
+    digits = re.sub(r"\D", "", v)
+    return 7 <= len(digits) <= 15
 
 
 class OSINTOrchestrator:
@@ -54,6 +71,14 @@ class OSINTOrchestrator:
             cache=cache, circuits=circuits, threat_feeds=self.threat_feeds
         )
         self.username_osint = UsernameFootprintCollector(cache=cache)
+        self.koboguard_rep = KoboGuardReputationClient(cache=cache, circuits=circuits)
+        self.koboguard_telegram = KoboGuardTelegramNotifier(circuits=circuits)
+        self.email_posture_report = NigerianEmailPostureReport(
+            domain_osint=self.domain_osint, cache=cache
+        )
+        self.crypto_inspector = CryptoWalletInspector(
+            storage=storage, cache=cache, circuits=circuits, threat_feeds=self.threat_feeds
+        )
         self.rag = HybridRAGRetriever(storage=storage)
         self.analyst = AIExposureAnalyst(rag=self.rag, circuits=circuits)
 
@@ -93,6 +118,10 @@ class OSINTOrchestrator:
                     summary, raw_findings = await self._run_threat_intel(job_id, target, options, redact)
                 elif scan_type == "pii_scan":
                     summary, raw_findings = await self._run_pii_scan(job_id, target, options, redact)
+                elif scan_type == "crypto_wallet":
+                    summary, raw_findings = await self._run_crypto_wallet(job_id, target, options)
+                elif scan_type == "infostealer":
+                    summary, raw_findings = await self._run_infostealer(job_id, target, options, redact)
                 elif scan_type == "darkweb_crawl":
                     summary, raw_findings = await self._run_darkweb_crawl(job_id, org_id, target, options, redact)
                 else:
@@ -154,6 +183,9 @@ class OSINTOrchestrator:
                 webhook_res = await self.webhooks.notify_if_threshold(updated, stored_findings)
                 if webhook_res.get("dispatched"):
                     self._emit(job_id, "webhook_dispatched", webhook_res)
+                tg_res = await self.koboguard_telegram.notify_domain_watch(updated, stored_findings)
+                if tg_res.get("dispatched"):
+                    self._emit(job_id, "telegram_watch_dispatched", tg_res)
 
             self._emit(
                 job_id,
@@ -188,7 +220,7 @@ class OSINTOrchestrator:
         tasks = []
 
         email = options.get("email") or (target if "@" in target else None)
-        phone = options.get("phone") or (target if target.strip().startswith("+") else None)
+        phone = options.get("phone") or (target if not email and _looks_like_phone(target) else None)
         username = options.get("username") or (target if not email and not phone else None)
 
         if email:
@@ -206,11 +238,17 @@ class OSINTOrchestrator:
             tasks.append(("username_feeds", self.threat_feeds.enrich_indicator(username, kind="username", redact=redact)))
 
         if phone:
-            self._emit(job_id, "collector_started", {"collector": "phone_osint_offline"})
-            phone_res = analyze_phone_offline(phone, default_region=options.get("region", "NG"))
-            summary["phone_intel"] = {k: v for k, v in phone_res.items() if k != "findings"}
-            findings.extend(phone_res["findings"])
-            self._emit(job_id, "collector_completed", {"collector": "phone_osint_offline"})
+            self._emit(job_id, "collector_started", {"collector": "phone_exposure_intel"})
+            tasks.append(
+                (
+                    "phone",
+                    self.leak_engine.check_phone_exposure(
+                        phone,
+                        default_region=str(options.get("region") or "NG").upper(),
+                        redact=redact,
+                    ),
+                )
+            )
 
         if tasks:
             results = await asyncio.gather(*(t[1] for t in tasks), return_exceptions=True)
@@ -220,6 +258,9 @@ class OSINTOrchestrator:
                     continue
                 if name == "email":
                     summary["email_exposure"] = {k: v for k, v in res.items() if k != "findings"}
+                    findings.extend(res.get("findings", []))
+                elif name == "phone":
+                    summary["phone_intel"] = {k: v for k, v in res.items() if k != "findings"}
                     findings.extend(res.get("findings", []))
                 elif name in ("email_feeds", "username_feeds"):
                     summary[name] = {k: v for k, v in res.items() if k != "findings"}
@@ -245,17 +286,34 @@ class OSINTOrchestrator:
         include_brand = bool(options.get("include_brand_radar", True))
         dom_task = self.domain_osint.full_domain_osint(clean)
         feeds_task = self.threat_feeds.enrich_indicator(clean, kind="domain", redact=redact)
+        kobo_task = self.koboguard_rep.lookup(clean, kind="link")
         brand_task = (
             self.brand_radar.scan_brand(clean, max_candidates=int(options.get("max_lookalikes", 25)))
             if include_brand
             else asyncio.sleep(0, result=None)
         )
-        dom_res, feeds_res, brand_res = await asyncio.gather(dom_task, feeds_task, brand_task)
+        dom_res, feeds_res, kobo_res, brand_res = await asyncio.gather(
+            dom_task, feeds_task, kobo_task, brand_task
+        )
         self._emit(job_id, "collector_completed", {"collector": "domain_osint"})
         self._emit(job_id, "collector_completed", {"collector": "threat_feeds_domain"})
 
         findings: List[Dict[str, Any]] = list(dom_res.get("findings", []))
         findings.extend(feeds_res.get("findings", []))
+        if kobo_res.get("flagged"):
+            findings.append(
+                {
+                    "collector": "koboguard_reputation",
+                    "category": "reputation",
+                    "severity": "high",
+                    "title": f"Domain '{clean}' Reported in KòbòGuard Community Reputation Ledger",
+                    "entity_type": "domain",
+                    "normalized_value": clean,
+                    "source_url": kobo_res.get("source_url"),
+                    "confidence": "probable",
+                    "evidence": {"details": kobo_res.get("advisory") or ""},
+                }
+            )
 
         summary: Dict[str, Any] = {
             "domain": clean,
@@ -397,6 +455,24 @@ class OSINTOrchestrator:
         self._emit(job_id, "collector_started", {"collector": "pii_secret_scanner"})
         res = scan_text_for_exposure(content, redact=redact)
         self._emit(job_id, "collector_completed", {"collector": "pii_secret_scanner"})
+        return {k: v for k, v in res.items() if k != "findings"}, res.get("findings", [])
+
+    async def _run_crypto_wallet(
+        self, job_id: str, target: str, options: Dict[str, Any]
+    ) -> tuple[Dict[str, Any], List[Dict[str, Any]]]:
+        fetch_live = bool(options.get("fetch_live", True))
+        self._emit(job_id, "collector_started", {"collector": "crypto_wallet_osint"})
+        res = await self.crypto_inspector.inspect_wallet(target, fetch_live=fetch_live)
+        self._emit(job_id, "collector_completed", {"collector": "crypto_wallet_osint"})
+        return {k: v for k, v in res.items() if k != "findings"}, res.get("findings", [])
+
+    async def _run_infostealer(
+        self, job_id: str, target: str, options: Dict[str, Any], redact: bool
+    ) -> tuple[Dict[str, Any], List[Dict[str, Any]]]:
+        mode = str(options.get("mode") or "auto")
+        self._emit(job_id, "collector_started", {"collector": "hudson_rock_cavalier", "mode": mode})
+        res = await self.threat_feeds.run_hudson_rock_suite(target, mode=mode, redact=redact)
+        self._emit(job_id, "collector_completed", {"collector": "hudson_rock_cavalier", "mode": mode})
         return {k: v for k, v in res.items() if k != "findings"}, res.get("findings", [])
 
     async def _run_darkweb_crawl(

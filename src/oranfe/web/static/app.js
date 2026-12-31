@@ -4,6 +4,7 @@
 
   let activeEventSource = null;
   let currentJobId = null;
+  let koboguardUrl = "https://koboguard.app";
   let turnstileEnabled = false;
   let turnstileSiteKey = "";
   let scanWidgetId = undefined;
@@ -65,6 +66,11 @@
   async function loadPublicConfig() {
     try {
       const cfg = await apiJson("/api/v1/config/public");
+      if (cfg.data && cfg.data.koboguard_url) {
+        koboguardUrl = String(cfg.data.koboguard_url).replace(/\/+$/, "");
+        const kgBtn = document.getElementById("btn-koboguard-open");
+        if (kgBtn) kgBtn.href = `${koboguardUrl}/`;
+      }
       turnstileEnabled = Boolean(cfg.data.turnstile_enabled && cfg.data.turnstile_site_key);
       turnstileSiteKey = cfg.data.turnstile_site_key || "";
       if (turnstileEnabled) {
@@ -145,25 +151,58 @@
   function classifyOmnibar(raw) {
     const v = (raw || "").trim();
     if (!v) return { label: "AUTO", scanType: "individual", opts: {} };
+    if (/^https?:\/\/\S+/i.test(v)) return { label: "KOBOGUARD", scanType: "koboguard_handoff", opts: { kind: "link" } };
+    if (/\*{1,2}(?:21|61|62|67|004|72)\*[\+]?\d{6,15}#?/.test(v)) return { label: "KOBOGUARD", scanType: "koboguard_handoff", opts: { kind: "ussd" } };
     if (/^[a-fA-F0-9]{64}$/.test(v)) return { label: "SHA-256", scanType: "threat_intel", opts: { indicator_type: "sha256" } };
+    if (/^0x[a-fA-F0-9]{40}$/.test(v) || /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(v) || /^(?:bc1[a-z0-9]{25,62}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/.test(v)) return { label: "CRYPTO", scanType: "crypto_wallet", opts: {} };
     if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return { label: "EMAIL", scanType: "individual", opts: { email: v } };
     if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(v) || /^[0-9a-f]*:[0-9a-f:]*:[0-9a-f:.]*$/i.test(v)) return { label: "PUBLIC IP", scanType: "infrastructure", opts: {} };
     // Phone: 7-15 digits, optional leading +, spaces/dashes/brackets allowed. Local formats such as
     // 08012345678 or (0801) 234-5678 are parsed server-side with the default region (NG).
     if (/^\+?[\d\s().-]+$/.test(v) && /^\+?\d{7,15}$/.test(v.replace(/[\s().-]/g, ""))) return { label: "PHONE", scanType: "individual", opts: { phone: v } };
     if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(v) && !v.includes(" ")) return { label: "DOMAIN", scanType: "organization", opts: { include_brand_radar: true } };
-    if (v.length > 45 || v.includes(" ")) return { label: "PII / TEXT", scanType: "pii_scan", opts: { content: v } };
+    if (v.length > 45 || v.includes(" ")) {
+      // Secrets, cloud keys, PEM headers, DB URIs, JWTs, or payment card numbers stay in Oranfe's secret/PII scanner;
+      // everyday suspicious messages or embedded links are routed to KòbòGuard first.
+      const looksLikeSecretOrCard = /(?:AKIA|ASIA)[0-9A-Z]{16}|(?:sk|rk)_(?:live|test)_|gh[pousr]_|BEGIN [A-Z ]*PRIVATE KEY|eyJ[A-Za-z0-9_-]{10,}\.|(?:postgres|mysql|mongodb|redis)s?:\/\/|(?:\b\d{4}[ -]?){3}\d{4}\b|\b(?:API_KEY|SECRET_KEY|PASSWORD)\s*[:=]/i.test(v);
+      if (looksLikeSecretOrCard) return { label: "PII / TEXT", scanType: "pii_scan", opts: { content: v } };
+      return { label: "KOBOGUARD", scanType: "koboguard_handoff", opts: { kind: "message" } };
+    }
     return { label: "USERNAME", scanType: "individual", opts: { username: v } };
   }
 
   const omnibarInput = document.getElementById("omnibar-input");
   const omnibarType = document.getElementById("omnibar-type");
   const omnibarForm = document.getElementById("form-omnibar");
+  const koboHandoff = document.getElementById("koboguard-handoff");
+  const koboHandoffCopy = document.getElementById("koboguard-handoff-copy");
+  const koboOpenBtn = document.getElementById("btn-koboguard-open");
+
+  function syncKoboGuardHandoff(raw, detected) {
+    if (!koboHandoff) return;
+    const isHandoff = detected && detected.scanType === "koboguard_handoff";
+    koboHandoff.classList.toggle("hidden", !isHandoff);
+    if (!isHandoff) return;
+    const kind = detected.opts && detected.opts.kind;
+    if (koboHandoffCopy) {
+      koboHandoffCopy.textContent =
+        kind === "link"
+          ? "You pasted a website link. KòbòGuard checks Nigerian bank, fintech, telco & government phishing links and unmasks shorteners safely."
+          : kind === "ussd"
+          ? "You pasted a USSD call-forwarding code (*21* / *61* / *004*). KòbòGuard gives immediate ##002# rescue steps in English & Pidgin."
+          : "You pasted a message. Check it with KòbòGuard for Nigerian scams, fake bank alerts, or hijacks — or scan it in Oranfe for leaked API keys & PII.";
+    }
+    if (koboOpenBtn) {
+      koboOpenBtn.href = `${koboguardUrl}/`;
+    }
+  }
+
   if (omnibarInput && omnibarType) {
     omnibarInput.addEventListener("input", () => {
       const detected = classifyOmnibar(omnibarInput.value);
       omnibarType.textContent = detected.label;
       omnibarType.classList.toggle("is-typed", detected.label !== "AUTO");
+      syncKoboGuardHandoff(omnibarInput.value, detected);
     });
   }
   if (omnibarForm && omnibarInput) {
@@ -172,8 +211,25 @@
       const raw = omnibarInput.value.trim();
       if (!raw) return;
       const detected = classifyOmnibar(raw);
+      if (detected.scanType === "koboguard_handoff") {
+        syncKoboGuardHandoff(raw, detected);
+        if (koboOpenBtn) koboOpenBtn.focus();
+        return;
+      }
       try {
         await startScan(detected.scanType, raw, { ...detected.opts, redact: true });
+      } catch (err) {
+        notify(err.message);
+      }
+    });
+  }
+  const scanSecretsAnywayBtn = document.getElementById("btn-scan-secrets-anyway");
+  if (scanSecretsAnywayBtn && omnibarInput) {
+    scanSecretsAnywayBtn.addEventListener("click", async () => {
+      const raw = omnibarInput.value.trim();
+      if (!raw) return;
+      try {
+        await startScan("pii_scan", raw, { content: raw, redact: true });
       } catch (err) {
         notify(err.message);
       }
@@ -198,7 +254,7 @@
     if (omnibarInput) omnibarInput.focus();
   });
   if (omnibarInput && !reduceMotion) {
-    const hints = ["name@company.com", "company.com", "8.8.8.8", "@username", "+2348012345678"];
+    const hints = ["name@company.com", "+2348012345678", "company.com", "8.8.8.8", "@username"];
     let hi = 0;
     setInterval(() => {
       if (document.activeElement === omnibarInput || omnibarInput.value) return;
@@ -228,7 +284,8 @@
   const TYPE_LABEL = {
     individual: "Person check", organization: "Organisation scan", brand: "Brand lookalikes",
     staff_audit: "Staff audit", infrastructure: "IP exposure", threat_intel: "Threat intel",
-    pii_scan: "Text scan", darkweb_crawl: "Crawl",
+    infostealer: "Infostealer intel", pii_scan: "Text scan", crypto_wallet: "Crypto wallet triage",
+    darkweb_crawl: "Crawl",
   };
 
   function countUp(el, to) {
@@ -248,10 +305,13 @@
     const label = document.getElementById("score-label");
     const bar = document.getElementById("score-bar");
     const legend = document.getElementById("score-legend");
-    countUp(document.getElementById("score-value"), Math.max(0, Math.min(100, Number(score) || 0)));
+    const numScore = Math.max(0, Math.min(100, Number(score) || 0));
+    const hasExposure = (findings || []).some((f) => String(f.severity || "info").toLowerCase() !== "info");
+    const isClear = !hasExposure && numScore === 0;
+    countUp(document.getElementById("score-value"), numScore);
     if (label) {
-      label.textContent = (findings && findings.length) ? s : "clear";
-      label.className = `score-label sev-${(findings && findings.length) ? s : "ok"}`;
+      label.textContent = isClear ? "clear" : s;
+      label.className = `score-label sev-${isClear ? "ok" : s}`;
     }
     if (!bar) return;
     const counts = {};
@@ -271,7 +331,11 @@
     }
     if (legend) {
       const parts = SEVERITIES.filter((k) => counts[k]).map((k) => `${counts[k]} ${k}`);
-      legend.textContent = parts.length ? parts.join(" · ") : "No exposure found";
+      if (isClear) {
+        legend.textContent = counts.info ? `No exposure found · ${counts.info} info` : "No exposure found";
+      } else {
+        legend.textContent = parts.length ? parts.join(" · ") : "No exposure found";
+      }
     }
   }
 
@@ -416,9 +480,48 @@
     }
     add("Industry", ev.industry);
     add("Leaked in", ev.breaches);
+    add("Emergency recovery", ev.recovery_code);
+    add("Matched codes", ev.matched_codes, true);
+    add("Impersonated brand", ev.impersonated_brand);
+    add("Official brand", ev.official_brand_verified);
+    add("Official domains", ev.official_domains, true);
+    add("Final URL", ev.final_url, true);
+    if (Array.isArray(ev.redirect_chain) && ev.redirect_chain.length > 1) {
+      add("Redirect hops", ev.redirect_chain.join(" -> "), true);
+    }
+    if (ev.domain_age_days !== undefined && ev.domain_age_days !== null && ev.domain_age_days !== "") {
+      add("Domain age", `${ev.domain_age_days} day(s)`);
+    }
+    add("Page title", ev.page_title);
+    add("Form lures", ev.form_lures);
+    add("Lure keywords", ev.lure_keywords, true);
+    add("Original carrier", ev.original_carrier);
+    add("Live carrier", ev.live_carrier);
+    add("Caller name", ev.caller_name);
+    add("Fraud score", ev.fraud_score, true);
+    add("Line type", ev.live_line_type || ev.line_type, true);
+    add("Region", ev.region);
+    add("Location", ev.location);
+    add("Timezones", ev.timezones);
+    add("Critical APK permissions", ev.critical_permissions, true);
+    add("Sensitive APK permissions", ev.sensitive_permissions, true);
+    add("Package hints", ev.package_hints, true);
+    add("Network", ev.network);
+    if (ev.tx_count !== undefined && ev.tx_count !== null && ev.tx_count !== "") {
+      add("Transactions", Number(ev.tx_count).toLocaleString());
+    }
+    add("Total received", ev.total_received_btc, true);
+    add("Current balance", ev.current_balance_btc, true);
+    add("Risk tag", ev.red_tag || ev.public_tag);
+    add("Wallet label", ev.wallet_label);
     add("Summary", ev.details);
     add("Password note", ev.password_guidance);
     add("Stealers", ev.stealers_count ? `${ev.stealers_count} infostealer log(s)` : "");
+    add("Compromised employees", ev.employees_compromised);
+    add("Compromised users", ev.users_compromised);
+    add("Third-party staff", ev.third_party_employees);
+    add("Stealer families", ev.stealer_families, true);
+    add("Matched companies", ev.companies, true);
     add("Compromised URLs", ev.urls);
     add("Open ports", ev.ports, true);
     add("CVEs", ev.vulns || ev.cves, true);
@@ -430,6 +533,14 @@
     }
     if (Array.isArray(ev.records) && ev.records.length) {
       add("Records", `${ev.records.length} record(s) matched`);
+    }
+    if (Array.isArray(ev.pivot_links) && ev.pivot_links.length) {
+      const safeLinks = ev.pivot_links
+        .filter((p) => p && typeof p.url === "string" && /^https?:\/\//i.test(p.url))
+        .map((p) => `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.label || p.url)} &nearr;</a>`);
+      if (safeLinks.length) {
+        rows.push(`<dt>Passive pivots</dt><dd>${safeLinks.join(" · ")}</dd>`);
+      }
     }
     return rows.join("");
   }
@@ -447,7 +558,7 @@
       .map(([sev, items]) => `
         <h4 class="f-group sev-${sev}">${sev} · ${items.length}</h4>
         ${items.map((f) => {
-          const autoOpen = shownIdx < 3 && (sev === "critical" || sev === "high");
+          const autoOpen = (shownIdx < 3 && (sev === "critical" || sev === "high")) || findings.length <= 2;
           shownIdx += 1;
           return `
           <details class="finding"${autoOpen ? " open" : ""}>
@@ -457,7 +568,7 @@
               ${renderEvidenceRows(f.evidence)}
               <dt>Category</dt><dd>${esc(f.category)}</dd>
               <dt>Confidence</dt><dd>${esc(f.confidence)}</dd>
-              ${f.source_url ? `<dt>Source</dt><dd><a href="${esc(f.source_url)}" target="_blank" rel="noopener noreferrer">${esc(f.source_url)} &nearr;</a></dd>` : ""}
+              ${f.source_url && !/xposedornot\.com/i.test(f.source_url) ? `<dt>Source</dt><dd><a href="${esc(f.source_url)}" target="_blank" rel="noopener noreferrer">${esc(f.source_url)} &nearr;</a></dd>` : ""}
             </dl>
           </details>`;
         }).join("")}`)
@@ -589,7 +700,7 @@
     if (note) {
       const phoneOnly = job.scan_type === "individual" && classifyOmnibar(job.target || "").label === "PHONE";
       note.textContent = phoneOnly
-        ? "This checks the number itself (country, carrier, line type). It is not looked up in breach databases. To check for leaks, search the email address or username linked to it."
+        ? "Checked offline carrier, region & line type, searched the local leak index, and queried any configured dark-web feeds (IntelX / DeHashed). Use the passive pivots below or search your linked email for public breach dumps."
         : "";
       note.classList.toggle("hidden", !phoneOnly);
     }
@@ -798,13 +909,15 @@
     const email = document.getElementById("ind-email").value.trim();
     const username = document.getElementById("ind-username").value.trim();
     const phone = document.getElementById("ind-phone").value.trim();
+    const regionEl = document.getElementById("ind-region");
+    const region = regionEl ? regionEl.value : "NG";
     const target = email || username || phone;
     if (!target) {
       notify("Enter at least an email, username, or phone number.");
       return;
     }
     try {
-      await startScan("individual", target, { email: email || null, username: username || null, phone: phone || null, redact: true });
+      await startScan("individual", target, { email: email || null, username: username || null, phone: phone || null, region, redact: true });
     } catch (err) {
       notify(err.message);
     }
@@ -879,6 +992,67 @@
     }
   });
 
+  const brandPreset = document.getElementById("brand-ng-preset");
+  if (brandPreset) {
+    brandPreset.addEventListener("change", () => {
+      const val = brandPreset.value.trim();
+      const input = document.getElementById("brand-domain");
+      if (val && input) input.value = val;
+    });
+  }
+
+  const hrForm = document.getElementById("form-hudson-rock");
+  const hrModeEl = document.getElementById("hr-mode");
+  const hrQueryEl = document.getElementById("hr-query");
+  if (hrModeEl && hrQueryEl) {
+    const hrPlaceholders = {
+      domain: "Enter domain name (e.g. company.com)",
+      email: "Enter employee or user email (e.g. user@company.com)",
+      username: "Enter username (e.g. admin_handle)",
+      technology: "Enter technology (e.g. webmail, citrix, adfs, sso)",
+      apk: "Enter APK package name or Google Play URL (e.g. com.whatsapp)",
+      ip: "Enter public IP address (e.g. 1.1.1.1)",
+    };
+    hrModeEl.addEventListener("change", () => {
+      hrQueryEl.placeholder = hrPlaceholders[hrModeEl.value] || "Enter query";
+    });
+    document.querySelectorAll(".hr-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        hrModeEl.value = btn.dataset.hrMode || "technology";
+        hrModeEl.dispatchEvent(new Event("change"));
+        hrQueryEl.value = btn.dataset.hrVal || "";
+        hrQueryEl.focus();
+      });
+    });
+  }
+  if (hrForm && hrModeEl && hrQueryEl) {
+    hrForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const q = hrQueryEl.value.trim();
+      const mode = hrModeEl.value || "auto";
+      if (!q) return;
+      try {
+        await startScan("infostealer", q, { mode, redact: true });
+      } catch (err) {
+        notify(err.message);
+      }
+    });
+  }
+
+  const cryptoCheckForm = document.getElementById("form-crypto-check");
+  if (cryptoCheckForm) {
+    cryptoCheckForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const addr = document.getElementById("crypto-address").value.trim();
+      if (!addr) return;
+      try {
+        await startScan("crypto_wallet", addr, { fetch_live: true });
+      } catch (err) {
+        notify(err.message);
+      }
+    });
+  }
+
   document.getElementById("form-brand-scan").addEventListener("submit", async (e) => {
     e.preventDefault();
     const dom = document.getElementById("brand-domain").value.trim();
@@ -940,10 +1114,14 @@
     try {
       const res = await apiJson("/api/v1/tools/file-metadata?redact=true", { method: "POST", body: fd });
       const d = res.data;
+      const findingsHtml = (d.findings || [])
+        .map((f) => `<li>${badge(f.severity)} <strong>${esc(f.title)}</strong>${f.evidence && f.evidence.details ? ` — <span class="small muted">${esc(f.evidence.details)}</span>` : ""}</li>`)
+        .join("");
       out.innerHTML = `
         <strong>${esc(d.filename)}</strong> (${esc(d.mime_type)}, ${d.size_bytes.toLocaleString()} bytes)
         <p class="small">SHA-256: <code>${esc(d.hashes.sha256)}</code></p>
-        <p class="small"><strong>Metadata Extracted:</strong></p>
+        ${findingsHtml ? `<ul style="margin:8px 0;padding-left:18px;">${findingsHtml}</ul>` : ""}
+        <p class="small"><strong>Metadata / Manifest Extracted:</strong></p>
         <pre class="code-box">${esc(JSON.stringify(d.metadata, null, 2))}</pre>
         <p class="small"><strong>Embedded Leak Score:</strong> ${esc(d.exposure.risk_score)}/100 (${esc(d.findings.length)} finding(s))</p>
       `;
@@ -1210,4 +1388,24 @@
   onFirstOpen("history", refreshRecentScans);
   onFirstOpen("tool-watch", refreshWatchlists);
   onFirstOpen("tool-threat", refreshFeedsMatrix);
+
+  // Deep-link support from KòbòGuard (`/#tool-password` or `/?q=<email_or_domain>`)
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const q = (params.get("q") || "").trim();
+    if (q && omnibarInput) {
+      omnibarInput.value = q;
+      omnibarInput.dispatchEvent(new Event("input"));
+      omnibarInput.focus();
+    }
+    if (window.location.hash === "#tool-password") {
+      const pwTool = document.getElementById("tool-password");
+      const pwInput = document.getElementById("pw-input");
+      if (pwTool) {
+        pwTool.open = true;
+        pwTool.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+      }
+      if (pwInput) pwInput.focus();
+    }
+  } catch (_) {}
 })();

@@ -167,3 +167,22 @@ def test_vercel_asgi_path_restore_handles_root_api_static_and_query_params():
         scans = client.get("/api/index?__omni_path=/api/v1/scans&limit=5")
         assert scans.status_code == 200
         assert scans.json()["meta"]["limit"] == 5
+
+
+def test_api_index_exports_genuine_fastapi_app_and_restores_vercel_paths():
+    """Vercel's FastAPI runtime preset expects a genuine FastAPI `app` instance in api/index.py."""
+    from fastapi import FastAPI
+    from api.index import app as vercel_app
+
+    assert isinstance(vercel_app, FastAPI)
+    with TestClient(vercel_app) as client:
+        for route in ("/", "/api", "/api/", "/api/index", "/api/index/", "/api/index?__omni_path=/"):
+            r = client.get(route)
+            assert r.status_code == 200, f"Failed on {route}: {r.status_code} {r.text[:120]}"
+            assert "Know what" in r.text
+        h = client.get("/api/index?__omni_path=/api/health")
+        assert h.status_code == 200
+        assert h.json()["ok"] is True
+        logo = client.get("/api/index?__omni_path=/static/logo.svg")
+        assert logo.status_code == 200
+        assert "<svg" in logo.text

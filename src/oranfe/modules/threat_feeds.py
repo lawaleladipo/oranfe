@@ -24,7 +24,7 @@ import asyncio
 import ipaddress
 import re
 from typing import Any, Dict, List, Optional
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlparse
 
 import httpx
 
@@ -209,15 +209,32 @@ class ThreatFeedsEngine:
             config.get("feeds.ransomware_live_url") or "https://api.ransomware.live/v2"
         ).rstrip("/")
 
-    # --- 1. Hudson Rock Cavalier (FREE Infostealer Malware Intelligence) ---
+    # --- 1. Hudson Rock Cavalier (FREE Infostealer Malware Intelligence Suite) ---
+
+    @staticmethod
+    def normalize_apk_identifier(raw_input: str) -> str:
+        """Extract Android APK package ID from either a Google Play URL or bare package name."""
+        text = (raw_input or "").strip()
+        if not text:
+            raise ValueError("APK package name or Google Play URL is required.")
+        if text.lower().startswith(("http://", "https://")):
+            parsed = urlparse(text)
+            pkg = (parse_qs(parsed.query).get("id") or [""])[0].strip()
+            if not pkg:
+                raise ValueError("Could not extract '?id=<package>' from Google Play URL.")
+            text = pkg
+        if not re.match(r"^[a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)+$", text):
+            raise ValueError(f"Invalid Android APK package name: {raw_input!r} (expected e.g. 'com.whatsapp').")
+        return text.lower()
 
     async def query_hudson_rock(self, indicator: str, kind: str = "email") -> Dict[str, Any]:
-        """Query Hudson Rock Cavalier free OSINT API for infostealer compromises (email/domain/username)."""
+        """Query Hudson Rock Cavalier free OSINT API for infostealer compromises (email/domain/username/ip)."""
         clean = (indicator or "").strip().lower()
         endpoint_map = {
             "email": ("search-by-email", "email"),
             "domain": ("search-by-domain", "domain"),
             "username": ("search-by-username", "username"),
+            "ip": ("search-by-ip", "ip"),
         }
         if kind not in endpoint_map:
             return {"provider": "hudson_rock", "status": "unsupported"}
@@ -233,7 +250,7 @@ class ThreatFeedsEngine:
                     resp = await client.get(
                         f"{self.hudsonrock_base}/{ep}",
                         params={param: clean},
-                        headers={"User-Agent": "Oranfe/1.1"},
+                        headers={"User-Agent": "Oranfe/1.2"},
                     )
                     if resp.status_code >= 500 or resp.status_code == 429:
                         resp.raise_for_status()
@@ -244,7 +261,11 @@ class ThreatFeedsEngine:
                     employees = int(raw.get("employees", 0) or 0)
                     users = int(raw.get("users", 0) or 0)
                     third_parties = int(raw.get("third_parties", 0) or 0)
-                    compromised = bool(stealers or employees > 0 or users > 0)
+                    total_corp_svcs = int(raw.get("totalCorporateServices", 0) or 0)
+                    total_user_svcs = int(raw.get("totalUserServices", 0) or 0)
+                    stealer_families = raw.get("stealerFamilies") or {}
+                    applications = raw.get("applications") or []
+                    compromised = bool(stealers or employees > 0 or users > 0 or third_parties > 0)
                     safe_stealers = [
                         {
                             "date_compromised": s.get("date_compromised"),
@@ -264,9 +285,15 @@ class ThreatFeedsEngine:
                         "employees_compromised": employees,
                         "users_compromised": users,
                         "third_party_employees": third_parties,
+                        "total_corporate_services": total_corp_svcs,
+                        "total_user_services": total_user_svcs,
+                        "stealer_families": stealer_families if isinstance(stealer_families, dict) else {},
+                        "applications": applications[:15] if isinstance(applications, list) else [],
+                        "last_employee_compromised": raw.get("last_employee_compromised") or "",
+                        "last_user_compromised": raw.get("last_user_compromised") or "",
                         "stealers": safe_stealers,
                         "message": raw.get("message", ""),
-                        "source_url": "https://www.hudsonrock.com/threat-intelligence-cybersecurity-tools",
+                        "source_url": "https://www.hudsonrock.com/cavaliergpt",
                     }
 
             return await cb.call(
@@ -285,6 +312,404 @@ class ThreatFeedsEngine:
         except Exception as exc:
             logger.warning(f"Hudson Rock lookup degraded: {exc}")
             return {"provider": "hudson_rock", "status": "unavailable", "compromised": False, "error": str(exc)}
+
+    async def query_hudson_rock_urls(self, domain: str) -> Dict[str, Any]:
+        """Query Hudson Rock `urls-by-domain` for Shadow IT & compromised corporate/user URLs."""
+        clean = validate_domain(domain)
+        cache_key = f"hudsonrock:urls:{clean}"
+
+        async def _load() -> Dict[str, Any]:
+            cb = self.circuits.get("hudson_rock")
+
+            async def _req() -> Dict[str, Any]:
+                async with httpx.AsyncClient(timeout=self.timeout) as client:
+                    resp = await client.get(
+                        f"{self.hudsonrock_base}/urls-by-domain",
+                        params={"domain": clean},
+                        headers={"User-Agent": "Oranfe/1.2"},
+                    )
+                    if resp.status_code >= 500 or resp.status_code == 429:
+                        resp.raise_for_status()
+                    if resp.status_code != 200:
+                        return {"provider": "hudson_rock_urls", "status": "degraded", "employees_urls": [], "clients_urls": []}
+                    raw = resp.json() or {}
+                    data = raw.get("data") if isinstance(raw.get("data"), dict) else raw
+                    emp_urls = [
+                        u.get("url") if isinstance(u, dict) else str(u)
+                        for u in (data.get("employees_urls") or [])[:25]
+                    ]
+                    cli_urls = [
+                        u.get("url") if isinstance(u, dict) else str(u)
+                        for u in (data.get("clients_urls") or [])[:25]
+                    ]
+                    emp_urls = [u for u in emp_urls if u]
+                    cli_urls = [u for u in cli_urls if u]
+                    return {
+                        "provider": "hudson_rock_urls",
+                        "status": "exposed" if (emp_urls or cli_urls) else "clean",
+                        "employees_urls": emp_urls,
+                        "clients_urls": cli_urls,
+                        "total_urls": len(emp_urls) + len(cli_urls),
+                        "source_url": "https://www.hudsonrock.com/cavaliergpt",
+                    }
+
+            return await cb.call(_req)
+
+        try:
+            data, hit = await self.cache.get_or_load(cache_key, _load, ttl=1200)
+            out = dict(data)
+            out["cache_hit"] = hit
+            return out
+        except Exception as exc:
+            logger.warning(f"Hudson Rock URLs lookup degraded: {exc}")
+            return {"provider": "hudson_rock_urls", "status": "unavailable", "employees_urls": [], "clients_urls": []}
+
+    async def query_hudson_rock_technology(self, technology: str) -> Dict[str, Any]:
+        """Query Hudson Rock Technology Profiler for exposed companies using a technology (webmail, citrix, adfs, sso)."""
+        clean = re.sub(r"[^a-zA-Z0-9._-]", "", (technology or "").strip().lower())
+        if len(clean) < 2:
+            raise ValueError("Technology keyword must be at least 2 characters (e.g., webmail, citrix, adfs, sso).")
+        cache_key = f"hudsonrock:tech:{clean}"
+
+        async def _load() -> Dict[str, Any]:
+            cb = self.circuits.get("hudson_rock")
+
+            async def _req() -> Dict[str, Any]:
+                async with httpx.AsyncClient(timeout=self.timeout) as client:
+                    # Try Hudson Rock public keyword/technology endpoints in order
+                    endpoints = [
+                        (f"{self.hudsonrock_base}/search-by-keyword", {"keyword": clean}),
+                        ("https://cavalier.hudsonrock.com/api/json/v2/preview/search-by-keyword", {"keyword": clean}),
+                    ]
+                    raw: Dict[str, Any] = {}
+                    ok = False
+                    for url, params in endpoints:
+                        try:
+                            resp = await client.get(url, params=params, headers={"User-Agent": "Oranfe/1.2"})
+                            if resp.status_code == 200:
+                                raw = resp.json() or {}
+                                ok = True
+                                break
+                        except Exception:
+                            continue
+                    if not ok:
+                        return {
+                            "provider": "hudson_rock_tech",
+                            "status": "pivot_only",
+                            "technology": clean,
+                            "companies": [],
+                            "matches_count": 0,
+                            "source_url": "https://www.hudsonrock.com/free-tools",
+                        }
+                    items = raw.get("data") or raw.get("results") or raw.get("domains") or raw.get("companies") or []
+                    companies: List[str] = []
+                    if isinstance(items, list):
+                        for item in items[:30]:
+                            if isinstance(item, dict):
+                                val = item.get("domain") or item.get("url") or item.get("company") or item.get("name")
+                                if val:
+                                    companies.append(str(val))
+                            elif item:
+                                companies.append(str(item))
+                    total = int(raw.get("total", len(companies)) or len(companies))
+                    return {
+                        "provider": "hudson_rock_tech",
+                        "status": "matched" if (companies or total > 0) else "clean",
+                        "technology": clean,
+                        "matches_count": total,
+                        "companies": companies[:25],
+                        "source_url": "https://www.hudsonrock.com/free-tools",
+                    }
+
+            return await cb.call(_req)
+
+        try:
+            data, hit = await self.cache.get_or_load(cache_key, _load, ttl=1200)
+            out = dict(data)
+            out["cache_hit"] = hit
+            return out
+        except Exception as exc:
+            logger.warning(f"Hudson Rock technology profiler degraded: {exc}")
+            return {"provider": "hudson_rock_tech", "status": "unavailable", "technology": clean, "companies": [], "matches_count": 0}
+
+    async def query_hudson_rock_apk(self, apk_or_play_url: str) -> Dict[str, Any]:
+        """Query Hudson Rock for compromised Android app users by APK package name or Google Play Store URL."""
+        pkg = self.normalize_apk_identifier(apk_or_play_url)
+        cache_key = f"hudsonrock:apk:{pkg}"
+
+        async def _load() -> Dict[str, Any]:
+            cb = self.circuits.get("hudson_rock")
+
+            async def _req() -> Dict[str, Any]:
+                async with httpx.AsyncClient(timeout=self.timeout) as client:
+                    # Try dedicated APK/app endpoint first, falling back to search-by-domain (reverse-domain APK index)
+                    endpoints = [
+                        (f"{self.hudsonrock_base}/search-by-app", {"app": pkg}),
+                        (f"{self.hudsonrock_base}/search-by-domain", {"domain": pkg}),
+                    ]
+                    raw: Dict[str, Any] = {}
+                    ok = False
+                    for url, params in endpoints:
+                        try:
+                            resp = await client.get(url, params=params, headers={"User-Agent": "Oranfe/1.2"})
+                            if resp.status_code == 200:
+                                raw = resp.json() or {}
+                                ok = True
+                                if raw.get("users") or raw.get("employees") or raw.get("stealers"):
+                                    break
+                        except Exception:
+                            continue
+                    if not ok:
+                        return {
+                            "provider": "hudson_rock_apk",
+                            "status": "unavailable",
+                            "apk": pkg,
+                            "compromised": False,
+                            "users_compromised": 0,
+                            "employees_compromised": 0,
+                            "source_url": "https://www.hudsonrock.com/free-tools",
+                        }
+                    users = int(raw.get("users", 0) or 0)
+                    employees = int(raw.get("employees", 0) or 0)
+                    third_parties = int(raw.get("third_parties", 0) or 0)
+                    stealers = raw.get("stealers") or []
+                    compromised = bool(users > 0 or employees > 0 or third_parties > 0 or stealers)
+                    return {
+                        "provider": "hudson_rock_apk",
+                        "status": "compromised" if compromised else "clean",
+                        "apk": pkg,
+                        "compromised": compromised,
+                        "users_compromised": users,
+                        "employees_compromised": employees,
+                        "third_party_employees": third_parties,
+                        "stealer_records": len(stealers),
+                        "stealer_families": raw.get("stealerFamilies") if isinstance(raw.get("stealerFamilies"), dict) else {},
+                        "last_user_compromised": raw.get("last_user_compromised") or "",
+                        "message": raw.get("message", ""),
+                        "play_store_url": f"https://play.google.com/store/apps/details?id={quote(pkg)}",
+                        "source_url": "https://www.hudsonrock.com/cavaliergpt",
+                    }
+
+            return await cb.call(_req)
+
+        try:
+            data, hit = await self.cache.get_or_load(cache_key, _load, ttl=1200)
+            out = dict(data)
+            out["cache_hit"] = hit
+            return out
+        except Exception as exc:
+            logger.warning(f"Hudson Rock APK lookup degraded: {exc}")
+            return {"provider": "hudson_rock_apk", "status": "unavailable", "apk": pkg, "compromised": False, "users_compromised": 0}
+
+    async def run_hudson_rock_suite(
+        self, query: str, *, mode: str = "auto", redact: bool = True
+    ) -> Dict[str, Any]:
+        """Unified entrypoint for all Hudson Rock Cavalier free cybercrime intelligence tools."""
+        raw = (query or "").strip()
+        if not raw:
+            raise ValueError("Query is required.")
+
+        selected = (mode or "auto").strip().lower()
+        if selected == "auto":
+            if "play.google.com" in raw.lower() or re.match(r"^(?:com|org|net|io|ng|app)\.[a-z0-9_]+\.[a-z0-9_.]+$", raw.lower()):
+                selected = "apk"
+            elif "@" in raw:
+                selected = "email"
+            else:
+                try:
+                    ipaddress.ip_address(raw)
+                    selected = "ip"
+                except ValueError:
+                    selected = "domain" if "." in raw else "username"
+
+        findings: List[Dict[str, Any]] = []
+        pivot_links = [
+            {"label": "CavalierGPT", "url": "https://www.hudsonrock.com/cavaliergpt"},
+            {"label": "Hudson Rock Free Tools", "url": "https://www.hudsonrock.com/free-tools"},
+        ]
+
+        if selected == "domain":
+            clean = validate_domain(raw)
+            dom_res, urls_res = await asyncio.gather(
+                self.query_hudson_rock(clean, "domain"),
+                self.query_hudson_rock_urls(clean),
+            )
+            if dom_res.get("compromised"):
+                findings.append(
+                    {
+                        "collector": "hudson_rock",
+                        "category": "infostealer",
+                        "severity": "critical" if (dom_res.get("employees_compromised", 0) > 0) else "high",
+                        "title": (
+                            f"Corporate & Supply-Chain Infostealer Exposure on '{clean}' "
+                            f"(employees={dom_res.get('employees_compromised', 0)}, users={dom_res.get('users_compromised', 0)}, "
+                            f"third_parties={dom_res.get('third_party_employees', 0)})"
+                        ),
+                        "entity_type": "domain",
+                        "normalized_value": clean,
+                        "source_url": "https://www.hudsonrock.com/cavaliergpt",
+                        "confidence": "verified",
+                        "evidence": {
+                            "employees_compromised": dom_res.get("employees_compromised", 0),
+                            "users_compromised": dom_res.get("users_compromised", 0),
+                            "third_party_employees": dom_res.get("third_party_employees", 0),
+                            "stealer_families": list((dom_res.get("stealer_families") or {}).keys())[:8],
+                            "urls": (urls_res.get("employees_urls") or [])[:8],
+                            "pivot_links": pivot_links,
+                        },
+                    }
+                )
+            if urls_res.get("employees_urls") or urls_res.get("clients_urls"):
+                all_urls = (urls_res.get("employees_urls") or [])[:10] + (urls_res.get("clients_urls") or [])[:10]
+                findings.append(
+                    {
+                        "collector": "hudson_rock_urls",
+                        "category": "attack_surface",
+                        "severity": "high" if urls_res.get("employees_urls") else "medium",
+                        "title": f"Infostealer Logs Exposed {urls_res.get('total_urls', len(all_urls))} Corporate / Client URL(s) on '{clean}'",
+                        "entity_type": "domain",
+                        "normalized_value": clean,
+                        "source_url": "https://www.hudsonrock.com/free-tools",
+                        "confidence": "verified",
+                        "evidence": {"urls": all_urls[:12], "pivot_links": pivot_links},
+                    }
+                )
+            if not findings:
+                findings.append(
+                    {
+                        "collector": "hudson_rock",
+                        "category": "infostealer",
+                        "severity": "info",
+                        "title": f"Hudson Rock Domain & Supply-Chain Check Clean for '{clean}'",
+                        "entity_type": "domain",
+                        "normalized_value": clean,
+                        "source_url": "https://www.hudsonrock.com/cavaliergpt",
+                        "confidence": "verified",
+                        "evidence": {"domain": clean, "pivot_links": pivot_links},
+                    }
+                )
+            return {"mode": selected, "query": clean, "result": dom_res, "urls": urls_res, "findings": findings}
+
+        if selected == "apk":
+            apk_res = await self.query_hudson_rock_apk(raw)
+            pkg = apk_res.get("apk") or raw
+            apk_pivots = [
+                {"label": "Google Play listing", "url": f"https://play.google.com/store/apps/details?id={quote(pkg)}"},
+                *pivot_links,
+            ]
+            if apk_res.get("compromised"):
+                findings.append(
+                    {
+                        "collector": "hudson_rock_apk",
+                        "category": "infostealer",
+                        "severity": "critical" if apk_res.get("users_compromised", 0) >= 10 else "high",
+                        "title": (
+                            f"Compromised Android App Users Detected for '{pkg}' "
+                            f"(users={apk_res.get('users_compromised', 0)}, employees={apk_res.get('employees_compromised', 0)})"
+                        ),
+                        "entity_type": "apk",
+                        "normalized_value": pkg,
+                        "source_url": "https://www.hudsonrock.com/cavaliergpt",
+                        "confidence": "verified",
+                        "evidence": {
+                            "users_compromised": apk_res.get("users_compromised", 0),
+                            "employees_compromised": apk_res.get("employees_compromised", 0),
+                            "stealer_families": list((apk_res.get("stealer_families") or {}).keys())[:8],
+                            "pivot_links": apk_pivots,
+                        },
+                    }
+                )
+            else:
+                findings.append(
+                    {
+                        "collector": "hudson_rock_apk",
+                        "category": "infostealer",
+                        "severity": "info",
+                        "title": f"Android App Infostealer Check Clean for '{pkg}' (0 Compromised Users Reported)",
+                        "entity_type": "apk",
+                        "normalized_value": pkg,
+                        "source_url": "https://www.hudsonrock.com/free-tools",
+                        "confidence": "verified",
+                        "evidence": {"package_hints": [pkg], "pivot_links": apk_pivots},
+                    }
+                )
+            return {"mode": selected, "query": pkg, "result": apk_res, "findings": findings}
+
+        if selected == "technology":
+            tech_res = await self.query_hudson_rock_technology(raw)
+            tech = tech_res.get("technology") or raw
+            companies = tech_res.get("companies") or []
+            findings.append(
+                {
+                    "collector": "hudson_rock_tech",
+                    "category": "attack_surface",
+                    "severity": "info",
+                    "title": (
+                        f"Technology Profiler '{tech}': {tech_res.get('matches_count', len(companies))} Exposed Infrastructure Match(es)"
+                        if companies
+                        else f"Technology Profiler '{tech}' — Open Hudson Rock Free Tools / CavalierGPT for Live Footprint"
+                    ),
+                    "entity_type": "technology",
+                    "normalized_value": tech,
+                    "source_url": "https://www.hudsonrock.com/free-tools",
+                    "confidence": "verified" if companies else "possible",
+                    "evidence": {
+                        "companies": companies[:15],
+                        "details": (
+                            f"Matched {len(companies)} domains exposing '{tech}' across infostealer URL telemetry."
+                            if companies
+                            else "Use the Hudson Rock Technology Profiler pivot below for interactive enterprise technology discovery (webmail, citrix, adfs, sso)."
+                        ),
+                        "pivot_links": pivot_links,
+                    },
+                }
+            )
+            return {"mode": selected, "query": tech, "result": tech_res, "findings": findings}
+
+        # email, username, or ip
+        if selected == "ip":
+            clean = validate_public_ip(raw)
+            display = clean
+        else:
+            clean = raw.lower()
+            display = mask_sensitive(clean, "email") if (redact and selected == "email") else clean
+        hr_res = await self.query_hudson_rock(clean, selected)
+        if hr_res.get("compromised"):
+            findings.append(
+                {
+                    "collector": "hudson_rock",
+                    "category": "infostealer",
+                    "severity": "critical",
+                    "title": (
+                        f"Infostealer Malware Compromise Telemetry Detected for {selected} "
+                        f"(stealers={hr_res.get('stealer_records', 0)}, employees={hr_res.get('employees_compromised', 0)}, users={hr_res.get('users_compromised', 0)})"
+                    ),
+                    "entity_type": selected,
+                    "normalized_value": display,
+                    "source_url": "https://www.hudsonrock.com/cavaliergpt",
+                    "confidence": "verified",
+                    "evidence": {
+                        "stealers_count": hr_res.get("stealer_records", 0),
+                        "urls": [u for s in (hr_res.get("stealers") or []) for u in (s.get("top_logins") or [])][:10],
+                        "pivot_links": pivot_links,
+                    },
+                }
+            )
+        else:
+            findings.append(
+                {
+                    "collector": "hudson_rock",
+                    "category": "infostealer",
+                    "severity": "info",
+                    "title": f"Hudson Rock Infostealer Check Clean for {selected} '{display}'",
+                    "entity_type": selected,
+                    "normalized_value": display,
+                    "source_url": "https://www.hudsonrock.com/cavaliergpt",
+                    "confidence": "verified",
+                    "evidence": {"pivot_links": pivot_links},
+                }
+            )
+        return {"mode": selected, "query": display, "result": hr_res, "findings": findings}
 
     # --- 2. CISA KEV Catalog (FREE Actively Exploited CVE Cross-Reference) ---
 
@@ -953,7 +1378,8 @@ class ThreatFeedsEngine:
         findings: List[Dict[str, Any]] = []
 
         if detected == "ip":
-            otx, urlh, tf, gn, ripe, dnsbl, vt, aip, cen = await asyncio.gather(
+            hr, otx, urlh, tf, gn, ripe, dnsbl, vt, aip, cen = await asyncio.gather(
+                self.query_hudson_rock(clean, "ip"),
                 self.query_alienvault_otx(clean, "ip"),
                 self.query_abusech_urlhaus(clean, "host"),
                 self.query_abusech_threatfox(clean),
@@ -965,6 +1391,7 @@ class ThreatFeedsEngine:
                 self.query_censys_host(clean),
             )
             feeds = {
+                "hudson_rock": hr,
                 "alienvault_otx": otx,
                 "abusech_urlhaus": urlh,
                 "abusech_threatfox": tf,
@@ -976,8 +1403,9 @@ class ThreatFeedsEngine:
                 "censys": cen,
             }
         elif detected == "domain":
-            hr, rl, otx, urlh, tf, vt, st = await asyncio.gather(
+            hr, hr_urls, rl, otx, urlh, tf, vt, st = await asyncio.gather(
                 self.query_hudson_rock(clean, "domain"),
+                self.query_hudson_rock_urls(clean),
                 self.query_ransomware_live(clean),
                 self.query_alienvault_otx(clean, "domain"),
                 self.query_abusech_urlhaus(clean, "host"),
@@ -987,6 +1415,7 @@ class ThreatFeedsEngine:
             )
             feeds = {
                 "hudson_rock": hr,
+                "hudson_rock_urls": hr_urls,
                 "ransomware_live": rl,
                 "alienvault_otx": otx,
                 "abusech_urlhaus": urlh,

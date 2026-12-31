@@ -36,6 +36,7 @@ class Config:
             "hibp",
             "shodan",
             "feeds",
+            "koboguard",
             "webhooks",
             "github",
             "urlscan",
@@ -143,11 +144,36 @@ class Config:
             "dehashed_email": "DEHASHED_EMAIL",
             "dehashed_api_key": "DEHASHED_API_KEY",
             "abusech_auth_key": "ABUSECH_AUTH_KEY",
+            "ipqs_api_key": "IPQS_API_KEY",
+            "twilio_account_sid": "TWILIO_ACCOUNT_SID",
+            "twilio_auth_token": "TWILIO_AUTH_TOKEN",
         }
         for cfg_key, env_key in feed_env_map.items():
             self.config["feeds"][cfg_key] = os.getenv(
                 env_key, self.config["feeds"].get(cfg_key, "")
             )
+
+        # KòbòGuard Ecosystem Bridge overrides (scam handoff, shared reputation ledger & Telegram Domain Watch)
+        self.config["koboguard"]["app_url"] = os.getenv(
+            "KOBOGUARD_APP_URL",
+            self.config["koboguard"].get("app_url", "https://koboguard.app"),
+        ).rstrip("/")
+        self.config["koboguard"]["api_url"] = os.getenv(
+            "KOBOGUARD_API_URL",
+            self.config["koboguard"].get("api_url", ""),
+        ).rstrip("/")
+        self.config["koboguard"]["bridge_token"] = os.getenv(
+            "KOBOGUARD_BRIDGE_TOKEN",
+            self.config["koboguard"].get("bridge_token", ""),
+        )
+        self.config["koboguard"]["telegram_bot_token"] = os.getenv(
+            "ORANFE_TELEGRAM_BOT_TOKEN",
+            os.getenv("TELEGRAM_BOT_TOKEN", self.config["koboguard"].get("telegram_bot_token", "")),
+        )
+        self.config["koboguard"]["telegram_chat_id"] = os.getenv(
+            "ORANFE_TELEGRAM_CHAT_ID",
+            os.getenv("KOBOGUARD_TELEGRAM_CHAT_ID", self.config["koboguard"].get("telegram_chat_id", "")),
+        )
 
         # Outbound Alerting Webhook overrides
         self.config["webhooks"]["url"] = os.getenv(
@@ -247,7 +273,20 @@ class Config:
             "ransomware_live_free": True,
             "offline_phone_osint": True,
             "file_metadata_forensics": True,
-            # Optional keyed enterprise feeds
+            "apk_permission_analyser": True,
+            "ng_email_security_report": True,
+            "crypto_wallet_triage_free": True,
+            # Optional keyed enterprise & ecosystem feeds
+            "koboguard_reputation_bridge": bool(
+                self.get("koboguard.api_url") and self.get("koboguard.bridge_token")
+            ),
+            "koboguard_telegram_watch": bool(
+                self.get("koboguard.telegram_bot_token") and self.get("koboguard.telegram_chat_id")
+            ),
+            "ipqs_phone_api": bool(self.get("feeds.ipqs_api_key")),
+            "twilio_lookup_v2_api": bool(
+                self.get("feeds.twilio_account_sid") and self.get("feeds.twilio_auth_token")
+            ),
             "intelx_api": bool(self.get("intelx.api_key")),
             "hibp_v3_api": bool(self.get("hibp.api_key")),
             "leakcheck_api": bool(self.get("feeds.leakcheck_api_key")),

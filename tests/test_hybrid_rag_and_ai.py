@@ -121,7 +121,6 @@ def test_personal_freemail_remediation_not_truncated_and_excludes_brand_takedown
             "title": "Leaked in Canva (2019) — Email addresses, Passwords",
             "entity_type": "email",
             "normalized_value": "la***@gmail.com",
-            "source_url": "https://xposedornot.com/",
             "confidence": "verified",
             "evidence": {"breach_name": "Canva", "breach_date": "2019", "exposed_data": ["Email addresses", "Passwords"]},
         }

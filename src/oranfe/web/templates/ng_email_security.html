@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Nigerian Banks &amp; Fintechs Email-Security Posture — Oranfe</title>
+  <meta name="description" content="Neutral, factual public DNS observation of SPF, DMARC, CAA and MTA-STS email-authentication records across Nigerian banks and fintechs.">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3">
+  <script src="/static/theme.js?v=5"></script>
+  <link rel="stylesheet" href="/static/styles.css?v=8">
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/" aria-label="Oranfe home">
+      <img src="/static/logo.svg?v=3" alt="" width="26" height="26">
+      <span>Oranfe</span>
+    </a>
+    <div class="bar-end">
+      <a class="btn btn-ghost btn-sm" href="/">Back to scanner</a>
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle light and dark theme">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="wrap" style="padding:36px 20px 64px;max-width:1060px;">
+    <p class="eyebrow">Public DNS posture report</p>
+    <h1 style="margin:6px 0 12px;">Nigerian Banks &amp; Fintechs Email-Security Report</h1>
+    <p id="report-methodology" class="muted" style="max-width:74ch;">
+      Passive, factual DNS observation of published SPF, DMARC, CAA and MTA-STS email-authentication policies on apex domains seeded from KòbòGuard's institution registry. Transient DNS lookup errors are marked <code>Unverified</code> rather than penalised.
+    </p>
+
+    <div class="inline-form" style="margin:20px 0 16px;flex-wrap:wrap;gap:10px;">
+      <select id="sector-filter" aria-label="Filter by sector" class="narrow">
+        <option value="">Banks &amp; Fintechs</option>
+        <option value="Bank">Commercial Banks</option>
+        <option value="Fintech">Fintechs</option>
+        <option value="Telco">Telcos</option>
+        <option value="Regulator">Regulators</option>
+        <option value="all">All Institutions</option>
+      </select>
+      <button type="button" id="btn-run-report" class="btn btn-primary">Refresh live DNS grades</button>
+      <span id="report-timestamp" class="small muted"></span>
+    </div>
+
+    <div id="report-summary" class="result-box" style="margin-bottom:18px;">Loading live DNS posture…</div>
+
+    <div style="overflow-x:auto;">
+      <table id="posture-table" style="width:100%;border-collapse:collapse;font-size:14px;">
+        <thead>
+          <tr style="text-align:left;border-bottom:1px solid var(--border, #2a2826);">
+            <th style="padding:10px 8px;">Institution</th>
+            <th style="padding:10px 8px;">Sector</th>
+            <th style="padding:10px 8px;">Domain</th>
+            <th style="padding:10px 8px;">SPF</th>
+            <th style="padding:10px 8px;">DMARC</th>
+            <th style="padding:10px 8px;">CAA</th>
+            <th style="padding:10px 8px;">MTA-STS</th>
+            <th style="padding:10px 8px;">Grade</th>
+          </tr>
+        </thead>
+        <tbody id="posture-tbody">
+          <tr><td colspan="8" style="padding:16px 8px;" class="muted">Querying public DNS records…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+
+  <footer class="foot">
+    <div class="foot-inner">
+      <p class="foot-mark" aria-hidden="true">Oranfe</p>
+      <div class="foot-row">
+        <span>Oranfe (Ọ̀rànfẹ́) · Passive public DNS observation · Companion to <a href="https://koboguard.app/" target="_blank" rel="noopener noreferrer">KòbòGuard</a></span>
+        <nav aria-label="Footer">
+          <a href="/">Scanner</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/terms">Ethical use</a>
+        </nav>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/static/ng_email_security.js?v=1" defer></script>
+</body>
+</html>

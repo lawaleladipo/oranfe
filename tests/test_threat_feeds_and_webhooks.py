@@ -199,10 +199,13 @@ def test_api_v1_feeds_status_cisa_kev_threat_feeds_and_webhook_ssrf_guard():
         st = client.get("/api/v1/feeds/status")
         assert st.status_code == 200
         d = st.json()["data"]
-        assert d["total_integrations"] == 28
+        assert d["total_integrations"] == 35
         assert d["free_zero_key_feeds"]["hudson_rock_infostealer_free"] is True
         assert d["free_zero_key_feeds"]["cisa_kev_catalog_free"] is True
         assert d["free_zero_key_feeds"]["ransomware_live_free"] is True
+        assert d["free_zero_key_feeds"]["apk_permission_analyser"] is True
+        assert d["free_zero_key_feeds"]["ng_email_security_report"] is True
+        assert d["free_zero_key_feeds"]["crypto_wallet_triage_free"] is True
 
         # SSRF blocked on private IP in /api/v1/tools/threat-feeds
         bad_ip = client.post("/api/v1/tools/threat-feeds", json={"indicator": "10.0.0.5", "kind": "ip"})

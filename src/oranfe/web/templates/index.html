@@ -54,13 +54,13 @@
      <div class="hero-main">
       <p class="eyebrow rise d0">Leak intelligence</p>
       <h1 class="rise d1">Know what <em>leaked</em><br>before attackers do.</h1>
-      <p class="lede rise d2">One search for emails, domains, IPs, hashes and usernames. Oranfe works out what you gave it and checks the places attackers look.</p>
+      <p class="lede rise d2">One search for emails, phone numbers, crypto wallets, domains, IPs and hashes. Oranfe checks leaks, exposure and lookalikes — and routes scam links or messages straight to <a href="https://koboguard.app/" target="_blank" rel="noopener noreferrer">KòbòGuard</a>.</p>
 
       <form id="form-omnibar" class="omni rise d3" role="search">
         <svg class="omni-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5" stroke-linecap="round"/></svg>
         <input type="text" id="omnibar-input" class="omni-input"
-          placeholder="name@company.com"
-          aria-label="Email, domain, IP, phone, SHA-256 hash or username to scan"
+          placeholder="Email, domain, IP, phone, wallet or SHA-256"
+          aria-label="Email, domain, IP, phone, crypto wallet, SHA-256 hash or username to scan"
           autocomplete="off" autocapitalize="off" spellcheck="false" required>
         <span id="omnibar-type" class="tag" aria-hidden="true">AUTO</span>
         <kbd class="kbd" aria-hidden="true">/</kbd>
@@ -78,6 +78,18 @@
       <div id="turnstile-bar" class="verify hidden">
         <span id="turnstile-status" class="muted small" aria-live="polite">Complete the check to enable scans.</span>
         <div id="oranfe-turnstile-widget"></div>
+      </div>
+      <div id="koboguard-handoff" class="result-box hidden" role="region" aria-live="polite">
+        <div class="row-between" style="flex-wrap:wrap;gap:10px;">
+          <div>
+            <strong>Suspicious link or scam message?</strong>
+            <p id="koboguard-handoff-copy" class="small muted" style="margin:4px 0 0;">KòbòGuard specialises in Nigerian phishing links, fake bank alerts, USSD (*21*) traps, and WhatsApp scams.</p>
+          </div>
+          <div class="btn-group">
+            <a id="btn-koboguard-open" class="btn btn-primary btn-sm" href="https://koboguard.app/" target="_blank" rel="noopener noreferrer">Check it with KòbòGuard &nearr;</a>
+            <button type="button" id="btn-scan-secrets-anyway" class="btn btn-ghost btn-sm">Scan for secrets in Oranfe</button>
+          </div>
+        </div>
       </div>
       <p id="notice" class="notice hidden" role="status" aria-live="polite"></p>
 
@@ -180,7 +192,7 @@
       </details>
 
       <details name="tool" id="tool-person" class="tool">
-        <summary><span class="t-num">02</span><span class="t-main"><span class="t-title">Email, phone &amp; username</span><span class="t-hint">Breaches and infostealer exposure for a person</span></span></summary>
+        <summary><span class="t-num">02</span><span class="t-main"><span class="t-title">Email, phone &amp; username</span><span class="t-hint">Breaches, infostealer logs, phone carrier intel &amp; passive pivots</span></span></summary>
         <div class="t-body">
           <form id="form-individual-scan" class="stack">
             <label>Email
@@ -191,9 +203,19 @@
                 <input type="text" id="ind-username" placeholder="handle" autocomplete="off">
               </label>
               <label>Phone
-                <input type="text" id="ind-phone" placeholder="+2348012345678" autocomplete="off">
+                <input type="text" id="ind-phone" placeholder="08012345678 or +2348012345678" autocomplete="off">
               </label>
             </div>
+            <label>Default phone country
+              <select id="ind-region" aria-label="Default phone country">
+                <option value="NG" selected>Nigeria (+234)</option>
+                <option value="GB">United Kingdom (+44)</option>
+                <option value="US">United States (+1)</option>
+                <option value="GH">Ghana (+233)</option>
+                <option value="KE">Kenya (+254)</option>
+                <option value="ZA">South Africa (+27)</option>
+              </select>
+            </label>
             <label class="checkbox-row">
               <input type="checkbox" id="ind-attest" checked required>
               <span>This is my own identity, or an authorised defensive check.</span>
@@ -238,26 +260,49 @@
             <button type="submit" class="btn btn-ghost">Verify</button>
           </form>
           <div id="domain-verify-result" class="result-box hidden" aria-live="polite"></div>
+
+          <hr class="divider">
+          <p class="small muted">Benchmark published SPF &amp; DMARC policies across Nigerian banks and fintechs: <a href="/reports/ng-email-security">Public email-security report &nearr;</a></p>
         </div>
       </details>
 
       <details name="tool" id="tool-brand" class="tool">
-        <summary><span class="t-num">04</span><span class="t-main"><span class="t-title">Brand lookalikes</span><span class="t-hint">Typosquats and phishing domains with live DNS and MX</span></span></summary>
+        <summary><span class="t-num">04</span><span class="t-main"><span class="t-title">Brand lookalikes &amp; domain watch</span><span class="t-hint">Typosquats and phishing domains with live DNS and MX — seeded with KòbòGuard institutions</span></span></summary>
         <div class="t-body">
-          <form id="form-brand-scan" class="inline-form">
-            <input type="text" id="brand-domain" placeholder="yourbrand.com" aria-label="Brand domain" autocomplete="off" required>
-            <input type="number" id="brand-max" value="35" min="5" max="100" aria-label="Maximum lookalikes to check" class="narrow">
-            <button type="submit" class="btn btn-primary">Find lookalikes</button>
+          <form id="form-brand-scan" class="stack">
+            <label>Quick-pick Nigerian bank or fintech (seeded from KòbòGuard)
+              <select id="brand-ng-preset" aria-label="Nigerian institution preset">
+                <option value="">Choose an institution or enter any domain below…</option>
+                <option value="moniepoint.com">Moniepoint (moniepoint.com)</option>
+                <option value="opayweb.com">OPay (opayweb.com)</option>
+                <option value="palmpay.com">PalmPay (palmpay.com)</option>
+                <option value="kuda.com">Kuda Bank (kuda.com)</option>
+                <option value="gtbank.com">GTBank (gtbank.com)</option>
+                <option value="accessbankplc.com">Access Bank (accessbankplc.com)</option>
+                <option value="zenithbank.com">Zenith Bank (zenithbank.com)</option>
+                <option value="firstbanknigeria.com">FirstBank (firstbanknigeria.com)</option>
+                <option value="ubagroup.com">UBA (ubagroup.com)</option>
+                <option value="alat.ng">ALAT by Wema (alat.ng)</option>
+                <option value="paystack.com">Paystack (paystack.com)</option>
+                <option value="flutterwave.com">Flutterwave (flutterwave.com)</option>
+              </select>
+            </label>
+            <div class="inline-form">
+              <input type="text" id="brand-domain" placeholder="yourbrand.com" aria-label="Brand domain" autocomplete="off" required>
+              <input type="number" id="brand-max" value="35" min="5" max="100" aria-label="Maximum lookalikes to check" class="narrow">
+              <button type="submit" class="btn btn-primary">Find lookalikes</button>
+            </div>
           </form>
+          <p class="small muted" style="margin-top:10px;">Want to check a suspicious link you received? <a href="https://koboguard.app/" target="_blank" rel="noopener noreferrer">Check it with KòbòGuard &nearr;</a></p>
         </div>
       </details>
 
       <details name="tool" id="tool-secrets" class="tool">
-        <summary><span class="t-num">05</span><span class="t-main"><span class="t-title">Secrets &amp; files</span><span class="t-hint">Find leaked keys and personal data in text or document metadata</span></span></summary>
+        <summary><span class="t-num">05</span><span class="t-main"><span class="t-title">Secrets, files &amp; APK check</span><span class="t-hint">Find leaked keys/PII, document EXIF metadata, or inspect Android .apk permissions</span></span></summary>
         <div class="t-body">
           <form id="form-pii-scan" class="stack">
             <label>Paste text
-              <textarea id="pii-text" rows="5" placeholder="Logs, config, a suspicious paste…"></textarea>
+              <textarea id="pii-text" rows="5" placeholder="Logs, config, or a suspicious paste… (For scam SMS/WhatsApp messages, use KòbòGuard)"></textarea>
             </label>
             <label class="checkbox-row">
               <input type="checkbox" id="pii-redact" checked>
@@ -268,20 +313,54 @@
           <div id="pii-result" class="result-box hidden" aria-live="polite"></div>
 
           <hr class="divider">
-          <h3>File metadata</h3>
+          <h3>File metadata &amp; Android .apk permission analyser</h3>
+          <p class="muted small">Inspects PDF, DOCX/XLSX/PPTX, PNG/JPEG EXIF, or extracts binary <code>AndroidManifest.xml</code> banking-trojan permissions (Accessibility, SMS OTP, overlays, contacts) from <code>.apk</code> files.</p>
           <form id="form-file-meta" class="stack">
-            <label>File (up to 10 MB)
-              <input type="file" id="meta-file-input" required>
+            <label>File or .apk (up to 10 MB)
+              <input type="file" id="meta-file-input" accept=".pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.apk,.txt,.log,.env,.json,.csv" required>
             </label>
-            <button type="submit" class="btn btn-primary">Analyse file</button>
+            <button type="submit" class="btn btn-primary">Analyse file / APK</button>
           </form>
           <div id="file-meta-result" class="result-box hidden" aria-live="polite"></div>
         </div>
       </details>
 
       <details name="tool" id="tool-threat" class="tool">
-        <summary><span class="t-num">06</span><span class="t-main"><span class="t-title">Threat intel</span><span class="t-hint">Look up an indicator, a CVE or a public IP</span></span></summary>
+        <summary><span class="t-num">06</span><span class="t-main"><span class="t-title">Threat intel, infostealers &amp; crypto</span><span class="t-hint">Hudson Rock Cavalier infostealers (domain, email, tech profiler, APK users), crypto wallets, CVEs &amp; IPs</span></span></summary>
         <div class="t-body">
+          <h3>Hudson Rock Infostealer Intelligence (Free Cybercrime Tools)</h3>
+          <p class="muted small">Search compromised corporate &amp; supply-chain domains, employees/users, technology footprints (<code>webmail</code>, <code>citrix</code>, <code>adfs</code>, <code>sso</code>), or Android app users by Google Play APK ID. <a href="https://www.hudsonrock.com/cavaliergpt" target="_blank" rel="noopener noreferrer">CavalierGPT &nearr;</a></p>
+          <form id="form-hudson-rock" class="stack">
+            <div class="inline-form">
+              <select id="hr-mode" aria-label="Hudson Rock search type" class="narrow">
+                <option value="domain">Domain / Supply Chain</option>
+                <option value="email">Employee / User Email</option>
+                <option value="username">Username</option>
+                <option value="technology">Technology Profiler</option>
+                <option value="apk">Android App Users (APK ID)</option>
+                <option value="ip">Public IP</option>
+              </select>
+              <input type="text" id="hr-query" placeholder="company.com, user@company.com, citrix, or com.whatsapp" aria-label="Hudson Rock infostealer query" autocomplete="off" required>
+              <button type="submit" class="btn btn-primary">Search</button>
+            </div>
+            <p class="small muted" style="margin:4px 0 0;">Trending tech:
+              <button type="button" class="try-btn hr-chip" data-hr-mode="technology" data-hr-val="webmail">webmail</button>
+              <button type="button" class="try-btn hr-chip" data-hr-mode="technology" data-hr-val="citrix">citrix</button>
+              <button type="button" class="try-btn hr-chip" data-hr-mode="technology" data-hr-val="adfs">adfs</button>
+              <button type="button" class="try-btn hr-chip" data-hr-mode="technology" data-hr-val="sso">sso</button>
+            </p>
+          </form>
+
+          <hr class="divider">
+          <h3>Crypto wallet scam triage (BTC / ETH / USDT TRC-20)</h3>
+          <p class="muted small">Checks ThreatFox IOCs, local dark-web index, live Blockstream/Tronscan scam tags &amp; activity, and provides Chainabuse pivots.</p>
+          <form id="form-crypto-check" class="inline-form">
+            <input type="text" id="crypto-address" placeholder="T… (TRC-20), 0x… (ETH) or bc1… (BTC)" aria-label="Crypto wallet address" autocomplete="off" required>
+            <button type="submit" class="btn btn-primary">Check wallet</button>
+          </form>
+
+          <hr class="divider">
+          <h3>Multi-feed indicator lookup</h3>
           <form id="form-threat-feed" class="stack">
             <div class="inline-form">
               <input type="text" id="tf-indicator" placeholder="IP, domain, email, SHA-256 or username" aria-label="Indicator" autocomplete="off" required>
@@ -327,8 +406,9 @@
       </details>
 
       <details name="tool" id="tool-watch" class="tool">
-        <summary><span class="t-num">07</span><span class="t-main"><span class="t-title">Watchlists &amp; playbooks</span><span class="t-hint">Re-scan assets on demand and search remediation guides</span></span></summary>
+        <summary><span class="t-num">07</span><span class="t-main"><span class="t-title">Domain watch &amp; playbooks</span><span class="t-hint">Monitor Nigerian SME/fintech lookalikes (with KòbòGuard Telegram alerts) &amp; playbooks</span></span></summary>
         <div class="t-body">
+          <p class="small muted">Add a Nigerian SME or fintech domain below. High-risk lookalike alerts can deliver automatically through KòbòGuard's Telegram bot when configured.</p>
           <form id="form-watchlist" class="stack">
             <div class="grid-2-tight">
               <label>Type
@@ -381,6 +461,8 @@
       <div class="foot-row">
         <span>Oranfe (Ọ̀rànfẹ́) · Authorised defensive use only · MIT License</span>
         <nav aria-label="Footer">
+          <a href="/reports/ng-email-security">NG Email Report</a>
+          <a href="https://koboguard.app/" target="_blank" rel="noopener noreferrer">KòbòGuard</a>
           <a href="/privacy">Privacy</a>
           <a href="/terms">Ethical use</a>
           <a href="/llms.txt">llms.txt</a>
@@ -390,6 +472,6 @@
     </div>
   </footer>
 
-  <script src="/static/app.js?v=7" defer></script>
+  <script src="/static/app.js?v=11" defer></script>
 </body>
 </html>

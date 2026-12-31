@@ -43,6 +43,8 @@ class ScanCreateRequest(BaseModel):
         "threat_intel",
         "pii_scan",
         "darkweb_crawl",
+        "crypto_wallet",
+        "infostealer",
     ]
     target: str = Field(min_length=1, max_length=5000)
     scope_attestation: str = Field(
@@ -70,6 +72,17 @@ class PIIScanRequest(BaseModel):
 class PhoneIntelRequest(BaseModel):
     phone_number: str = Field(min_length=5, max_length=32)
     default_region: str = Field(default="NG", min_length=2, max_length=2)
+
+
+class CryptoCheckRequest(BaseModel):
+    address: str = Field(min_length=26, max_length=128)
+    fetch_live: bool = True
+
+
+class HudsonRockRequest(BaseModel):
+    query: str = Field(min_length=2, max_length=300)
+    mode: Literal["auto", "domain", "email", "username", "ip", "technology", "apk"] = "auto"
+    redact: bool = True
 
 
 class ThreatFeedRequest(BaseModel):

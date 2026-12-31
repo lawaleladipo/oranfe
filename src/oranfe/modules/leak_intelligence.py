@@ -15,6 +15,8 @@ from ..core.resilience import CircuitBreakerRegistry, SingleFlightCache, async_r
 from ..core.storage import Storage
 from ..utils.logger import setup_logger
 from .breach_checker import BreachChecker
+from .identity_osint import analyze_phone_offline
+from .koboguard_bridge import KoboGuardReputationClient
 from .pii_secret_scanner import mask_sensitive
 
 logger = setup_logger(__name__)
@@ -103,6 +105,12 @@ class LeakIntelligenceEngine:
         self.timeout = float(config.get("resilience.http_timeout_seconds", 12))
         self.hibp_key = config.get("hibp.api_key", "")
         self.intelx_key = config.get("intelx.api_key", "")
+        self.dehashed_email = config.get("feeds.dehashed_email", "")
+        self.dehashed_key = config.get("feeds.dehashed_api_key", "")
+        self.ipqs_key = config.get("feeds.ipqs_api_key", "")
+        self.twilio_sid = config.get("feeds.twilio_account_sid", "")
+        self.twilio_token = config.get("feeds.twilio_auth_token", "")
+        self.koboguard_rep = KoboGuardReputationClient(cache=self.cache, circuits=self.circuits)
 
     async def _query_xposedornot(self, email: str) -> Dict[str, Any]:
         cache_key = f"xon:{email}"
@@ -180,7 +188,6 @@ class LeakIntelligenceEngine:
                     "breaches": unique_names,
                     "breach_details": breach_details,
                     "pastes_count": pastes_count,
-                    "source_url": "https://xposedornot.com/",
                 }
 
             return await cb.call(
@@ -387,7 +394,6 @@ class LeakIntelligenceEngine:
                     "title": f"Leaked in {bname}{date_part}{data_part}",
                     "entity_type": "email",
                     "normalized_value": display_email,
-                    "source_url": "https://xposedornot.com/",
                     "confidence": "verified",
                     "evidence": ev,
                 }
@@ -407,7 +413,6 @@ class LeakIntelligenceEngine:
                     "title": f"Email Exposed in {cnt} Additional Data Breach(es): {preview}",
                     "entity_type": "email",
                     "normalized_value": display_email,
-                    "source_url": "https://xposedornot.com/",
                     "confidence": "verified",
                     "evidence": {
                         "breach_count": cnt,
@@ -424,10 +429,9 @@ class LeakIntelligenceEngine:
                     "collector": "xposedornot",
                     "category": "darkweb_leak",
                     "severity": "high",
-                    "title": f"Email Appeared in {pcnt} Public Paste Dump(s) (XposedOrNot)",
+                    "title": f"Email Appeared in {pcnt} Public Paste Dump(s)",
                     "entity_type": "email",
                     "normalized_value": display_email,
-                    "source_url": "https://xposedornot.com/",
                     "confidence": "verified",
                     "evidence": {"pastes_count": pcnt},
                 }
@@ -526,6 +530,322 @@ class LeakIntelligenceEngine:
                 "intelx": intelx_res.get("status"),
                 "crawled_leak_index": f"{len(local_hits)}_hits",
                 "gravatar": "found" if gravatar_res.get("exists") else "none",
+            },
+            "findings": findings,
+        }
+
+    async def _query_dehashed_phone(self, e164: str) -> Dict[str, Any]:
+        if not (self.dehashed_email and self.dehashed_key):
+            return {
+                "provider": "dehashed",
+                "status": "not_configured",
+                "databases": [],
+                "note": "Set DEHASHED_EMAIL and DEHASHED_API_KEY in .env to enable phone breach correlation.",
+            }
+        cache_key = f"dehashed:phone:{e164}"
+
+        async def _load() -> Dict[str, Any]:
+            cb = self.circuits.get("dehashed")
+
+            async def _req() -> Dict[str, Any]:
+                async with httpx.AsyncClient(timeout=self.timeout) as client:
+                    resp = await client.get(
+                        "https://api.dehashed.com/search",
+                        params={"query": f'phone:"{e164}"', "size": 50},
+                        auth=(self.dehashed_email, self.dehashed_key),
+                        headers={"Accept": "application/json"},
+                    )
+                    if resp.status_code >= 500 or resp.status_code == 429:
+                        resp.raise_for_status()
+                    if resp.status_code != 200:
+                        return {"provider": "dehashed", "status": "degraded", "databases": []}
+                    raw = resp.json() or {}
+                    entries = raw.get("entries") or []
+                    dbs = sorted({str(e.get("database_name") or "Unknown") for e in entries})
+                    has_pw = any(e.get("password") or e.get("hashed_password") for e in entries)
+                    # Strictly redacted counts & database names — never expose raw passwords
+                    return {
+                        "provider": "dehashed",
+                        "status": "exposed" if entries else "clean",
+                        "total": int(raw.get("total", len(entries)) or 0),
+                        "databases": dbs[:25],
+                        "password_material_exposed": has_pw,
+                        "source_url": "https://dehashed.com/",
+                    }
+
+            return await cb.call(_req)
+
+        try:
+            data, hit = await self.cache.get_or_load(cache_key, _load, ttl=900)
+            out = dict(data)
+            out["cache_hit"] = hit
+            return out
+        except Exception as exc:
+            logger.warning(f"DeHashed phone lookup degraded: {exc}")
+            return {"provider": "dehashed", "status": "unavailable", "databases": [], "error": str(exc)}
+
+    async def _query_ipqs_phone(self, e164: str) -> Dict[str, Any]:
+        """Optional authorized IPQualityScore Phone Validation API (live carrier, VoIP, active line & fraud score)."""
+        if not self.ipqs_key:
+            return {"provider": "ipqs_phone", "status": "not_configured"}
+        cache_key = f"ipqs_phone:{e164}"
+
+        async def _load() -> Dict[str, Any]:
+            cb = self.circuits.get("ipqs_phone")
+
+            async def _req() -> Dict[str, Any]:
+                url = f"https://www.ipqualityscore.com/api/json/phone/{quote(self.ipqs_key)}/{quote(e164)}"
+                async with httpx.AsyncClient(timeout=self.timeout) as client:
+                    resp = await client.get(url, headers={"User-Agent": "Oranfe/1.2"})
+                    if resp.status_code >= 500 or resp.status_code == 429:
+                        resp.raise_for_status()
+                    if resp.status_code != 200:
+                        return {"provider": "ipqs_phone", "status": "degraded"}
+                    raw = resp.json() or {}
+                    if not raw.get("success", True):
+                        return {"provider": "ipqs_phone", "status": "degraded"}
+                    return {
+                        "provider": "ipqs_phone",
+                        "status": "ok",
+                        "carrier": str(raw.get("carrier") or ""),
+                        "line_type": str(raw.get("line_type") or ""),
+                        "active": raw.get("active"),
+                        "voip": bool(raw.get("VOIP")),
+                        "prepaid": bool(raw.get("prepaid")),
+                        "risky": bool(raw.get("risky")),
+                        "recent_abuse": bool(raw.get("recent_abuse")),
+                        "fraud_score": int(raw.get("fraud_score", 0) or 0),
+                        "caller_name": str(raw.get("name") or "") if str(raw.get("name") or "").upper() != "N/A" else "",
+                        "city": str(raw.get("city") or ""),
+                        "country": str(raw.get("country") or ""),
+                    }
+
+            return await cb.call(_req)
+
+        try:
+            data, _ = await self.cache.get_or_load(cache_key, _load, ttl=900)
+            return dict(data)
+        except Exception as exc:
+            logger.warning(f"IPQS phone lookup degraded: {exc}")
+            return {"provider": "ipqs_phone", "status": "unavailable"}
+
+    async def _query_twilio_lookup(self, e164: str) -> Dict[str, Any]:
+        """Optional authorized Twilio Lookup v2 API (live ported carrier/MNP line type & CNAM caller name)."""
+        if not (self.twilio_sid and self.twilio_token):
+            return {"provider": "twilio_lookup_v2", "status": "not_configured"}
+        cache_key = f"twilio_v2:{e164}"
+
+        async def _load() -> Dict[str, Any]:
+            cb = self.circuits.get("twilio_lookup_v2")
+
+            async def _req() -> Dict[str, Any]:
+                url = f"https://lookups.twilio.com/v2/PhoneNumbers/{quote(e164)}"
+                async with httpx.AsyncClient(timeout=self.timeout) as client:
+                    resp = await client.get(
+                        url,
+                        params={"Fields": "line_type_intelligence,caller_name"},
+                        auth=(self.twilio_sid, self.twilio_token),
+                        headers={"Accept": "application/json"},
+                    )
+                    if resp.status_code >= 500 or resp.status_code == 429:
+                        resp.raise_for_status()
+                    if resp.status_code != 200:
+                        return {"provider": "twilio_lookup_v2", "status": "degraded"}
+                    raw = resp.json() or {}
+                    lti = raw.get("line_type_intelligence") or {}
+                    cnam = raw.get("caller_name") or {}
+                    return {
+                        "provider": "twilio_lookup_v2",
+                        "status": "ok",
+                        "valid": bool(raw.get("valid", True)),
+                        "carrier": str(lti.get("carrier_name") or ""),
+                        "line_type": str(lti.get("type") or ""),
+                        "caller_name": str(cnam.get("caller_name") or ""),
+                        "caller_type": str(cnam.get("caller_type") or ""),
+                    }
+
+            return await cb.call(_req)
+
+        try:
+            data, _ = await self.cache.get_or_load(cache_key, _load, ttl=900)
+            return dict(data)
+        except Exception as exc:
+            logger.warning(f"Twilio Lookup v2 degraded: {exc}")
+            return {"provider": "twilio_lookup_v2", "status": "unavailable"}
+
+    async def check_phone_exposure(
+        self,
+        phone: str,
+        *,
+        default_region: str = "NG",
+        redact: bool = True,
+    ) -> Dict[str, Any]:
+        """
+        Phone intelligence + breach/reputation correlation:
+        1. 100% offline E.164 carrier, region, line type, timezone & passive dork pivots.
+        2. Local crawled paste/dark-web leak index search across E.164, bare digits, and national format.
+        3. Optional KòbòGuard Reputation Ledger bridge ("Reported in KòbòGuard").
+        4. Optional authorized live carrier/fraud/CNAM APIs (IPQualityScore, Twilio Lookup v2).
+        5. Optional keyed Intelligence X & DeHashed phone breach enrichment (strictly redacted).
+        """
+        offline = analyze_phone_offline(phone, default_region=default_region)
+        e164 = offline["e164"]
+        display_phone = offline["masked"] if redact else e164
+        findings: List[Dict[str, Any]] = list(offline.get("findings") or [])
+
+        # Local crawled dark-web / paste leak index search across common phone representations
+        local_hits: List[Dict[str, Any]] = []
+        if self.storage:
+            variants = []
+            for v in (e164, offline.get("bare_digits") or "", offline.get("national_compact") or ""):
+                if v and len(v) >= 7 and v not in variants:
+                    variants.append(v)
+            seen_keys = set()
+            for v in variants:
+                for hit in self.storage.search_crawled_leaks(v, limit=15):
+                    key = (hit.get("url"), hit.get("indicator_type"), hit.get("discovered_at"))
+                    if key not in seen_keys:
+                        seen_keys.add(key)
+                        local_hits.append(hit)
+
+        intelx_res, dehashed_res, kobo_res, ipqs_res, twilio_res = await asyncio.gather(
+            self._query_intelx(e164),
+            self._query_dehashed_phone(e164),
+            self.koboguard_rep.lookup(e164, kind="phone"),
+            self._query_ipqs_phone(e164),
+            self._query_twilio_lookup(e164),
+        )
+
+        # Merge authorized live carrier / CNAM details right into the primary phone finding when configured
+        if findings and findings[0].get("collector") == "phone_osint_offline":
+            ev0 = dict(findings[0].get("evidence") or {})
+            if twilio_res.get("status") == "ok":
+                if twilio_res.get("carrier"):
+                    ev0["live_carrier"] = twilio_res["carrier"]
+                if twilio_res.get("caller_name"):
+                    ev0["caller_name"] = twilio_res["caller_name"]
+                if twilio_res.get("line_type"):
+                    ev0["live_line_type"] = twilio_res["line_type"]
+            if ipqs_res.get("status") == "ok":
+                if ipqs_res.get("carrier") and not ev0.get("live_carrier"):
+                    ev0["live_carrier"] = ipqs_res["carrier"]
+                if ipqs_res.get("caller_name") and not ev0.get("caller_name"):
+                    ev0["caller_name"] = ipqs_res["caller_name"]
+                ev0["fraud_score"] = f"{ipqs_res.get('fraud_score', 0)}/100"
+            findings[0] = {**findings[0], "evidence": ev0}
+
+        if ipqs_res.get("status") == "ok" and (ipqs_res.get("recent_abuse") or ipqs_res.get("fraud_score", 0) >= 75):
+            findings.append(
+                {
+                    "collector": "ipqs_phone",
+                    "category": "identity_intel",
+                    "severity": "high" if ipqs_res.get("recent_abuse") else "medium",
+                    "title": f"Phone Number Flagged for High Fraud Risk ({ipqs_res.get('fraud_score', 0)}/100) via IPQualityScore",
+                    "entity_type": "phone",
+                    "normalized_value": display_phone,
+                    "confidence": "verified",
+                    "evidence": {
+                        "live_carrier": ipqs_res.get("carrier") or "",
+                        "live_line_type": ipqs_res.get("line_type") or "",
+                        "fraud_score": f"{ipqs_res.get('fraud_score', 0)}/100",
+                    },
+                }
+            )
+
+        if kobo_res.get("flagged"):
+            findings.append(
+                {
+                    "collector": "koboguard_reputation",
+                    "category": "reputation",
+                    "severity": "high",
+                    "title": "Reported in KòbòGuard Community Reputation Ledger",
+                    "entity_type": "phone",
+                    "normalized_value": display_phone,
+                    "source_url": kobo_res.get("source_url"),
+                    "confidence": "probable",
+                    "evidence": {
+                        "details": kobo_res.get("advisory") or "Reported in KòbòGuard across multiple recent independent submissions.",
+                    },
+                }
+            )
+
+        if local_hits:
+            findings.append(
+                {
+                    "collector": "crawled_leak_index",
+                    "category": "darkweb_leak",
+                    "severity": "critical",
+                    "title": f"Phone Matched {len(local_hits)} Locally Crawled Paste/Dark-Web Leak(s)",
+                    "entity_type": "phone",
+                    "normalized_value": display_phone,
+                    "source_url": local_hits[0].get("url"),
+                    "confidence": "verified",
+                    "evidence": {
+                        "matches": [
+                            {
+                                "url": h.get("url"),
+                                "indicator_type": h.get("indicator_type"),
+                                "discovered_at": h.get("discovered_at"),
+                            }
+                            for h in local_hits[:10]
+                        ]
+                    },
+                }
+            )
+
+        if intelx_res.get("records"):
+            findings.append(
+                {
+                    "collector": "intelx",
+                    "category": "darkweb_leak",
+                    "severity": "critical",
+                    "title": f"Phone Found in Intelligence X Paste / Dark-Web Records ({len(intelx_res['records'])})",
+                    "entity_type": "phone",
+                    "normalized_value": display_phone,
+                    "source_url": "https://intelx.io/",
+                    "confidence": "verified",
+                    "evidence": {"records": intelx_res["records"][:10]},
+                }
+            )
+
+        if dehashed_res.get("status") == "exposed":
+            dbs = dehashed_res.get("databases") or []
+            findings.append(
+                {
+                    "collector": "dehashed",
+                    "category": "breach",
+                    "severity": "critical" if dehashed_res.get("password_material_exposed") else "high",
+                    "title": f"Phone Matched {dehashed_res.get('total', 0)} Breach Record(s) across {len(dbs)} Database(s) (DeHashed)",
+                    "entity_type": "phone",
+                    "normalized_value": display_phone,
+                    "source_url": "https://dehashed.com/",
+                    "confidence": "verified",
+                    "evidence": {
+                        "breaches": dbs[:25],
+                        "total_records": dehashed_res.get("total", 0),
+                        "password_risk": "exposed" if dehashed_res.get("password_material_exposed") else "unknown",
+                    },
+                }
+            )
+
+        exposed = bool(
+            local_hits
+            or intelx_res.get("records")
+            or dehashed_res.get("status") == "exposed"
+            or kobo_res.get("flagged")
+            or (ipqs_res.get("status") == "ok" and ipqs_res.get("recent_abuse"))
+        )
+        return {
+            **{k: v for k, v in offline.items() if k != "findings"},
+            "exposed": exposed,
+            "providers": {
+                "phone_osint_offline": "ok",
+                "koboguard_reputation": kobo_res.get("status"),
+                "ipqs_phone": ipqs_res.get("status"),
+                "twilio_lookup_v2": twilio_res.get("status"),
+                "crawled_leak_index": f"{len(local_hits)}_hits",
+                "intelx": intelx_res.get("status"),
+                "dehashed": dehashed_res.get("status"),
             },
             "findings": findings,
         }

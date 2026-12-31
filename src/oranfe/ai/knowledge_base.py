@@ -263,4 +263,32 @@ KNOWLEDGE_CHUNKS: List[Dict[str, Any]] = [
             "at firewall/DNS; remediate root cause; then submit delisting requests to affected blacklists."
         ),
     },
+    {
+        "id": "kb_apk_permissions_19",
+        "doc_id": "android-apk-banking-trojan-containment",
+        "title": "Malicious Android APK Permissions & Banking-Trojan Containment",
+        "category": "apk_malware",
+        "source_url": "https://www.cisa.gov/secure-our-world",
+        "tags": ["apk", "android", "accessibility", "receive_sms", "read_sms", "overlay", "sideload", "trojan", "malware"],
+        "content": (
+            "Sideloaded Android APKs requesting BIND_ACCESSIBILITY_SERVICE, RECEIVE_SMS, READ_SMS, or "
+            "SYSTEM_ALERT_WINDOW can silently read bank OTPs and overlay fake PIN screens. Never install APKs "
+            "from chats or links. If installed: enable Airplane Mode, uninstall via Android Settings, run "
+            "Play Protect, and freeze bank apps from a clean device."
+        ),
+    },
+    {
+        "id": "kb_crypto_scam_wallet_21",
+        "doc_id": "crypto-wallet-scam-triage",
+        "title": "Crypto Wallet Scam Triage, Approval Revocation & Reporting (BTC / ETH / USDT TRC-20)",
+        "category": "crypto_scam",
+        "source_url": "https://www.chainabuse.com/",
+        "tags": ["crypto", "wallet", "btc", "eth", "tron", "trc20", "usdt", "chainabuse", "ponzi", "seed_phrase", "drainer"],
+        "content": (
+            "Never send funds or share 12/24-word seed phrases to 'unlock' or 'double' crypto returns. If an "
+            "EVM or TRON wallet signed a malicious approval, immediately revoke token allowances and move "
+            "remaining assets to a fresh hardware-backed wallet. Preserve transaction hashes and report scam "
+            "addresses on Chainabuse and to local cybercrime authorities."
+        ),
+    },
 ]

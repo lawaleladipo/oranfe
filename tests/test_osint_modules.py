@@ -204,3 +204,4 @@ def test_xposedornot_analytics_emits_per_breach_sites_dates_and_password_risk():
         assert adobe["severity"] == "critical"
         assert adobe["evidence"]["password_risk"] == "plaintext"
         assert "Passwords" in adobe["evidence"]["exposed_data"]
+        assert all("xposedornot.com" not in str(f.get("source_url") or "") for f in res["findings"])

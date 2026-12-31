@@ -82,8 +82,8 @@ def compute_deterministic_risk(findings: List[Dict[str, Any]]) -> Tuple[int, str
     """Deterministic exposure risk score (0-100) used as anchor and anti-tampering floor."""
     if not findings:
         return 0, "info"
-    weights = {"critical": 32, "high": 20, "medium": 10, "low": 4, "info": 1}
-    total = sum(weights.get((f.get("severity") or "info").lower(), 1) for f in findings)
+    weights = {"critical": 32, "high": 20, "medium": 10, "low": 4, "info": 0}
+    total = sum(weights.get((f.get("severity") or "info").lower(), 0) for f in findings)
     score = min(100, total)
     sevs = {(f.get("severity") or "info").lower() for f in findings}
     top = (
@@ -156,30 +156,41 @@ class AIExposureAnalyst:
         guardrail_flags: List[str],
     ) -> Dict[str, Any]:
         counts: Dict[str, int] = {"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0}
+        actionable: List[Dict[str, Any]] = []
         for f in findings:
             s = (f.get("severity") or "info").lower()
             counts[s] = counts.get(s, 0) + 1
+            if s != "info":
+                actionable.append(f)
 
-        if not findings:
-            exec_summary = (
-                f"No direct credential leaks or high-risk OSINT exposures were confirmed for '{target}' "
-                f"across active {scan_type} collectors (Risk Score: 0/100). Continue periodic monitoring "
-                "and verify optional paid threat-intelligence feeds if deeper dark-web coverage is required."
-            )
+        if not actionable:
+            if findings:
+                exec_summary = (
+                    f"No breaches or active exposures were confirmed for '{target}' across active "
+                    f"{scan_type} collectors (Risk Score: 0/100). Collected {len(findings)} informational "
+                    "intelligence record(s) below."
+                )
+            else:
+                exec_summary = (
+                    f"No direct credential leaks or high-risk OSINT exposures were confirmed for '{target}' "
+                    f"across active {scan_type} collectors (Risk Score: 0/100). Continue periodic monitoring "
+                    "and verify optional paid threat-intelligence feeds if deeper dark-web coverage is required."
+                )
             attack_path = (
                 "No verified external exploit path was identified from passive telemetry in this run. "
                 "Residual risk remains for unindexed private breaches or newly registered lookalike domains."
             )
         else:
+            info_note = f", plus {counts['info']} informational record(s)" if counts["info"] else ""
             exec_summary = (
-                f"Detected {len(findings)} exposure finding(s) for '{target}' "
+                f"Detected {len(actionable)} exposure finding(s) for '{target}' "
                 f"({counts['critical']} critical, {counts['high']} high, {counts['medium']} medium, "
-                f"{counts['low']} low) yielding a {severity.upper()} exposure score of {risk_score}/100."
+                f"{counts['low']} low{info_note}) yielding a {severity.upper()} exposure score of {risk_score}/100."
             )
-            top_titles = "; ".join(f["title"] for f in findings[:3])
+            top_titles = "; ".join(f["title"] for f in actionable[:3])
             attack_path = (
                 f"An adversary could chain the top observed exposures — {top_titles} — to attempt "
-                "credential stuffing, brand/BEC phishing, or external perimeter exploitation."
+                "credential stuffing, social engineering, brand/BEC phishing, or external perimeter exploitation."
             )
 
         uncertainties: List[str] = []
@@ -218,7 +229,16 @@ class AIExposureAnalyst:
                 c
                 for c in selected_chunks
                 if (c.get("category") or "").lower() in finding_cats
-                or (scan_type == "individual" and c.get("id") in ("kb_password_breach_01", "kb_individual_footprint_12"))
+                or (
+                    scan_type == "individual"
+                    and "identity_intel" in finding_cats
+                    and c.get("id") == "kb_individual_footprint_12"
+                )
+                or (
+                    scan_type == "individual"
+                    and "breach" in finding_cats
+                    and c.get("id") in ("kb_password_breach_01", "kb_individual_footprint_12")
+                )
             ]
             if relevant:
                 selected_chunks = relevant

@@ -105,7 +105,8 @@ def validate_grounded_analysis(
         llm_score = baseline_risk_score
     llm_score = max(0, min(100, llm_score))
     has_severe = any(f.get("severity") in ("critical", "high") for f in findings)
-    if has_severe and llm_score < max(40, baseline_risk_score - 20):
+    suppression_floor = min(baseline_risk_score, max(40, baseline_risk_score - 20))
+    if has_severe and llm_score < suppression_floor:
         llm_score = baseline_risk_score
         flags.append("guardrail:prevented_risk_score_suppression")
     out["risk_score"] = llm_score
@@ -125,7 +126,7 @@ def validate_grounded_analysis(
             {
                 "priority": step.get("priority", "P2"),
                 "action": str(step.get("action", "")).strip()[:400],
-                "rationale": str(step.get("rationale", "")).strip()[:400],
+                "rationale": str(step.get("rationale", "")).strip()[:600],
                 "cited_finding_ids": cited_fids,
                 "playbook_ids": cited_kb,
                 "source_url": src_url,
