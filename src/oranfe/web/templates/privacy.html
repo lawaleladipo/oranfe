@@ -3,25 +3,41 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Privacy Policy — Oranfe v1.0</title>
-  <meta name="description" content="Zero-knowledge password k-anonymity, PII redaction, offline phone OSINT, and privacy guardrails in Oranfe.">
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1.1">
-  <link rel="stylesheet" href="/static/styles.css?v=2">
+  <title>Privacy &amp; Data Handling — Oranfe</title>
+  <meta name="description" content="How Oranfe handles passwords, OSINT lookups, file metadata forensics, and session storage across both the hosted web console and self-hosted deployments.">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  <script src="/static/theme.js?v=2"></script>
+  <link rel="stylesheet" href="/static/styles.css?v=3">
 </head>
 <body>
-  <main class="container legal-page">
-    <a href="/" class="nav-link">&larr; Back to Oranfe Console</a>
-    <h1>Privacy &amp; Data Minimization Policy</h1>
-    <div class="card stack">
-      <h2>1. Zero-Knowledge Password Verification</h2>
-      <p>Oranfe never stores, logs, or transmits plaintext passwords to external services. In the web console, SHA-1 hashing runs locally in your browser via WebCrypto and only the 5-character SHA-1 prefix is queried against the HIBP Pwned Passwords Range API with <code>Add-Padding: true</code>.</p>
-      <h2>2. Default PII &amp; Secret Redaction</h2>
-      <p>Extracted credentials, API keys, payment card numbers, national IDs, emails, and phone numbers are masked by default before persisting findings or exporting reports. Structured JSON application logs automatically scrub secrets and bearer tokens.</p>
-      <h2>3. Offline-First Phone &amp; Document Forensics</h2>
-      <p>Phone number E.164/carrier/VoIP checks and file metadata EXIF/PDF/OOXML forensics run 100% locally inside your Oranfe deployment with zero outbound data leakage.</p>
-      <h2>4. Local Storage &amp; Auditability</h2>
-      <p>All scan jobs, findings, and audit logs reside strictly in your self-hosted database (<code>ORANFE_DATABASE_PATH</code>). You control retention, deletion, and export.</p>
+  <a class="skip" href="#main">Skip to content</a>
+  <main id="main" class="container legal-page">
+    <a href="/" class="nav-link">&larr; Back to Oranfe</a>
+    <h1>Privacy &amp; Data Handling</h1>
+    <div class="card stack" style="margin-top: 16px;">
+      <h2>1. Passwords Never Leave Your Browser</h2>
+      <p>In the web console, password breach verification computes SHA-1 locally using browser WebCrypto and sends <strong>only the first 5 hex characters</strong> to the HIBP Pwned Passwords Range API (<code>Add-Padding: true</code>). Your plaintext password is never transmitted to Oranfe, never logged, and never persisted.</p>
+
+      <h2>2. What Is Sent to External OSINT Feeds</h2>
+      <p>When you run a live scan on an email, domain, public IP, SHA-256 hash, or username, Oranfe queries public third-party intelligence feeds (such as XposedOrNot, Hudson Rock, crt.sh, RDAP, Shodan InternetDB, CISA KEV, AlienVault OTX, abuse.ch, GreyNoise, and RIPEstat) to compile your exposure report. Do not paste confidential secrets into public OSINT scan inputs — use the local <strong>Secrets &amp; files</strong> tool instead.</p>
+
+      <h2>3. Local Phone, Secret &amp; File Forensics</h2>
+      <p>E.164 phone parsing, secret/PII text scanning, and PDF/DOCX/JPEG-EXIF/PNG metadata forensics run locally inside the Oranfe runtime without forwarding your files or pasted text to external OSINT APIs. Extracted secrets and PII are masked by default.</p>
+
+      <h2>4. Hosted Console vs. Self-Hosted Storage</h2>
+      <p><strong>Hosted console (<code>oranfe.vercel.app</code>):</strong> Anonymous browser sessions receive an isolated, signed <code>HttpOnly</code> session cookie (<code>oranfe_ws</code>) so other visitors cannot read your scan history or watchlists. Serverless storage on hosted Vercel instances is ephemeral and resets across cold starts. Cloudflare Turnstile is used solely for anti-abuse verification when configured.</p>
+      <p><strong>Self-hosted deployments:</strong> All scan jobs, redacted findings, watchlists, and audit logs reside strictly in your own database (<code>ORANFE_DATABASE_PATH</code>), under your retention and deletion controls.</p>
     </div>
   </main>
+  <footer class="foot">
+    <span>Oranfe (Ọ̀rànfẹ́) · Authorised defensive use only · MIT License</span>
+    <nav aria-label="Footer">
+      <a href="/">Console</a>
+      <a href="/terms">Ethical use</a>
+      <a href="/api/health">Status</a>
+    </nav>
+  </footer>
 </body>
 </html>

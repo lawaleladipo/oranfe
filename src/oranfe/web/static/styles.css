@@ -132,6 +132,18 @@ img { max-width: 100%; }
 .tag { font: 600 0.7rem var(--mono); color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; white-space: nowrap; }
 
 .verify { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+.hero-actions { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.link-btn {
+  background: transparent; border: 0; padding: 0 8px; min-height: 44px;
+  color: var(--text); font: 500 0.86rem var(--font); cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 4px;
+}
+.link-btn:hover { text-decoration-color: var(--accent); }
+.trust-note { margin: 6px auto 0; max-width: 44em; font-size: 0.84rem; line-height: 1.5; }
+.sample-note {
+  margin-top: 12px; padding: 10px 12px; border-radius: var(--radius);
+  border: 1px solid var(--accent); background: var(--bg); font-size: 0.86rem;
+}
 .notice { margin: 14px auto 0; padding: 10px 14px; max-width: 100%; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); font-size: 0.9rem; text-align: left; }
 
 /* --- Buttons & fields --- */

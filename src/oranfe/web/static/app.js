@@ -176,6 +176,124 @@
     });
   }
 
+  document.querySelectorAll("[data-example]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!omnibarInput) return;
+      omnibarInput.value = btn.dataset.example;
+      if (omnibarType) omnibarType.textContent = classifyOmnibar(omnibarInput.value).label;
+      omnibarInput.focus();
+      notify(`Loaded example "${btn.dataset.example}". Click Scan to run a live check.`);
+    });
+  });
+
+  function renderSampleReport() {
+    if (activeEventSource) {
+      activeEventSource.close();
+      activeEventSource = null;
+    }
+    const sample = {
+      sample: true,
+      job: {
+        id: "sample_report",
+        scan_type: "organization",
+        target: "acme-payments.example",
+        status: "completed",
+        risk_score: 82,
+        severity: "critical",
+        ai_analysis: {
+          risk_score: 82,
+          severity: "critical",
+          executive_summary:
+            "Observed 1 active infostealer credential exposure, 1 phishing-ready lookalike domain with live MX records, and a monitoring-only DMARC policy (p=none).",
+          attack_path_summary:
+            "Adversaries can replay stolen browser session cookies from infostealer logs or send spoofed invoices from acme-payments-login.example.",
+          remediation_steps: [
+            {
+              priority: "P0",
+              action: "Revoke active SSO sessions and rotate passwords for exposed staff accounts",
+              rationale: "Infostealer malware captures session cookies alongside credentials; password reset alone leaves stolen sessions active.",
+              source_url: "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+            },
+            {
+              priority: "P1",
+              action: "Enforce DMARC p=reject and initiate registrar takedown for live lookalike MX domains",
+              rationale: "Permissive DMARC allows exact-domain spoofing while active MX lookalikes enable BEC reply threads.",
+              source_url: "https://dmarc.org/overview/",
+            },
+          ],
+          uncertainties: [
+            "Sample demonstration report — enter your own authorised email, domain or IP above to run a live scan.",
+          ],
+          ai_meta: { provider: "deterministic_offline", model: "hybrid-rag-sample", latency_ms: 12 },
+        },
+      },
+      findings: [
+        {
+          severity: "critical",
+          category: "infostealer_exposure",
+          collector: "hudson_rock",
+          title: "Corporate employee credentials observed in RedLine infostealer telemetry",
+          normalized_value: "fi***@acme-payments.example",
+          confidence: "high",
+          source_url: "https://www.hudsonrock.com/threat-intelligence-cybercrime-tools",
+        },
+        {
+          severity: "high",
+          category: "brand_impersonation",
+          collector: "brand_radar",
+          title: "Phishing-ready lookalike domain resolves with active MX mail servers",
+          normalized_value: "acme-payments-login.example",
+          confidence: "high",
+          source_url: "",
+        },
+        {
+          severity: "medium",
+          category: "email_security",
+          collector: "domain_osint",
+          title: "DMARC policy is set to monitoring-only (p=none)",
+          normalized_value: "v=DMARC1; p=none",
+          confidence: "high",
+          source_url: "https://dmarc.org/overview/",
+        },
+        {
+          severity: "low",
+          category: "attack_surface",
+          collector: "crt_sh",
+          title: "Staging subdomain exposed in Certificate Transparency logs",
+          normalized_value: "staging-admin.acme-payments.example",
+          confidence: "medium",
+          source_url: "https://crt.sh/",
+        },
+      ],
+    };
+    currentJobId = null;
+    latestScanPayload = sample;
+    const ws = document.getElementById("scan-workspace");
+    ws.classList.remove("hidden");
+    const sb = document.getElementById("sample-banner");
+    if (sb) sb.classList.remove("hidden");
+    document.getElementById("scan-title").textContent = "Sample report (acme-payments.example)";
+    document.getElementById("scan-meta").textContent = "Risk 82/100 · critical · 4 findings";
+    ["export-md", "export-csv", "export-json"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.classList.add("hidden");
+    });
+    updateRiskMeter(sample.job.risk_score, sample.job.severity);
+    renderFindings(sample.findings);
+    renderAiAnalysis(sample.job.ai_analysis);
+    const fbRow = document.getElementById("ai-feedback-row");
+    if (fbRow) fbRow.classList.add("hidden");
+    const log = document.getElementById("sse-log");
+    if (log) {
+      log.innerHTML = "";
+      appendSseLine("sample_loaded", "Representative risk-ordered exposure report loaded locally.");
+    }
+    ws.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  const sampleBtn = document.getElementById("btn-sample-report");
+  if (sampleBtn) sampleBtn.addEventListener("click", renderSampleReport);
+
   let latestScanPayload = null;
   const rawToggleBtn = document.getElementById("btn-toggle-raw");
   if (rawToggleBtn) {
@@ -325,6 +443,8 @@
     if (fbRow) fbRow.classList.remove("hidden");
   }
 
+  const SEVERITY_RANK = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
+
   function renderFindings(findings) {
     const tbody = document.getElementById("findings-tbody");
     if (!tbody) return;
@@ -332,7 +452,12 @@
       tbody.innerHTML = '<tr><td colspan="6" class="muted">No exposure findings discovered in this scan.</td></tr>';
       return;
     }
-    tbody.innerHTML = findings
+    const ordered = [...findings].sort((a, b) => {
+      const ra = SEVERITY_RANK[String(a.severity || "info").toLowerCase()] ?? 5;
+      const rb = SEVERITY_RANK[String(b.severity || "info").toLowerCase()] ?? 5;
+      return ra - rb;
+    });
+    tbody.innerHTML = ordered
       .map(
         (f) => `
       <tr>
@@ -354,6 +479,12 @@
     currentJobId = jobId;
     const ws = document.getElementById("scan-workspace");
     ws.classList.remove("hidden");
+    const sb = document.getElementById("sample-banner");
+    if (sb) sb.classList.add("hidden");
+    ["export-md", "export-csv", "export-json"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.classList.remove("hidden");
+    });
     document.getElementById("export-md").href = `/api/v1/scans/${encodeURIComponent(jobId)}/export?format=markdown`;
     document.getElementById("export-csv").href = `/api/v1/scans/${encodeURIComponent(jobId)}/export?format=csv`;
     document.getElementById("export-json").href = `/api/v1/scans/${encodeURIComponent(jobId)}/export?format=json`;
@@ -374,6 +505,12 @@
     }
     const ws = document.getElementById("scan-workspace");
     ws.classList.remove("hidden");
+    const sb = document.getElementById("sample-banner");
+    if (sb) sb.classList.add("hidden");
+    ["export-md", "export-csv", "export-json"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.classList.remove("hidden");
+    });
     document.getElementById("sse-log").innerHTML = "";
     document.getElementById("ai-panel").textContent = "Streaming live collectors…";
     document.getElementById("findings-tbody").innerHTML = '<tr><td colspan="6" class="muted">Collecting telemetry…</td></tr>';
