@@ -74,6 +74,8 @@ ANON_WORKSPACE_COOKIE = "omni_ws"
 # Equalizes scrypt timing when login email does not exist (prevents email enumeration)
 _DUMMY_PASSWORD_HASH = hash_password("DummyTimingDefensePassphrase!2026")
 
+_ROLE_RANK = {"individual": 0, "org_analyst": 1, "org_admin": 2}
+
 SECURITY_HEADERS = {
     "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
     "Content-Security-Policy": (
@@ -178,7 +180,11 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
         finally:
             await runtime.stop()
 
+    is_production = str(config.get("platform.env", "development")).lower() == "production"
     app = FastAPI(
+        docs_url=None if is_production else "/docs",
+        redoc_url=None if is_production else "/redoc",
+        openapi_url=None if is_production else "/openapi.json",
         title="Omni-Scraper — Leak Intelligence, Brand Protection & OSINT Platform",
         version=__version__,
         description=(
@@ -233,7 +239,9 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
             # Token-bucket rate limit on /api/v1/* (exempt /api/health & static pages)
             if request.url.path.startswith("/api/v1/"):
                 client_ip = request.client.host if request.client else "local"
-                bucket_key = f"{client_ip}:{request.headers.get('X-API-Key', '')[:12]}"
+                # Key by client IP only: the X-API-Key header is unauthenticated at this
+                # point, so including it would let callers mint fresh buckets at will.
+                bucket_key = client_ip
                 allowed, retry_after, remaining = runtime.rate_limiter.allow(bucket_key)
                 if not allowed:
                     latency = (time.perf_counter() - t0) * 1000.0
@@ -252,6 +260,10 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
             else:
                 remaining = None
 
+            # FastAPI routes are GET-only; serve HEAD (monitors, unfurlers) as GET minus body.
+            is_head = request.method == "HEAD"
+            if is_head:
+                request.scope["method"] = "GET"
             response = await call_next(request)
             latency = (time.perf_counter() - t0) * 1000.0
             golden_signals.record_request(response.status_code, latency)
@@ -276,6 +288,13 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
                 response.headers["X-RateLimit-Remaining"] = str(remaining)
             for hk, hv in SECURITY_HEADERS.items():
                 response.headers.setdefault(hk, hv)
+            if request.url.path.startswith("/api/"):
+                response.headers.setdefault("Cache-Control", "no-store")
+            if is_head:
+                head_headers = {
+                    k: v for k, v in response.headers.items() if k.lower() != "content-length"
+                }
+                response = Response(status_code=response.status_code, headers=head_headers)
             return response
         except Exception as exc:
             latency = (time.perf_counter() - t0) * 1000.0
@@ -554,6 +573,17 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
     async def create_org_api_key(
         body: ApiKeyCreateRequest, actor: Dict[str, Any] = Depends(require_auth)
     ):
+        # Only org admins may mint keys, and never above their own privilege level.
+        if actor.get("role") != "org_admin":
+            return _err(
+                "FORBIDDEN", "Only org_admin users may create API keys.", status_code=403
+            )
+        if _ROLE_RANK.get(body.role, 99) > _ROLE_RANK.get(actor.get("role"), 0):
+            return _err(
+                "FORBIDDEN",
+                "Cannot create an API key with a role above your own.",
+                status_code=403,
+            )
         raw_key, prefix, key_hash = generate_api_key()
         rec = runtime.storage.create_api_key(
             org_id=actor["org_id"],
